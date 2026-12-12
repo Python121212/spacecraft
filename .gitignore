@@ -10,3 +10,6 @@ run-data/
 bin/
 target/
 native/Cargo.lock
+
+__pycache__/
+*.pyc

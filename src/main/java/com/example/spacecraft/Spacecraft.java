@@ -1,6 +1,7 @@
 package com.example.spacecraft;
 
 import com.example.spacecraft.physics.RapierNative;
+import com.example.spacecraft.block.PhysicsAssemblerBlock;
 import com.example.spacecraft.entity.PhysicsBoxEntity;
 import com.mojang.brigadier.CommandDispatcher;
 import net.minecraft.commands.CommandSourceStack;
@@ -9,6 +10,13 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
@@ -25,14 +33,28 @@ import java.util.Locale;
 public class Spacecraft {
     public static final String MOD_ID = "spacecraft";
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, MOD_ID);
+    private static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, MOD_ID);
+    public static final RegistryObject<Block> PHYSICS_ASSEMBLER = BLOCKS.register("physics_assembler", () ->
+        new PhysicsAssemblerBlock(BlockBehaviour.Properties.of().strength(2.0F, 6.0F).sound(SoundType.METAL).noOcclusion()));
+    public static final RegistryObject<Item> PHYSICS_ASSEMBLER_ITEM = ITEMS.register("physics_assembler", () ->
+        new BlockItem(PHYSICS_ASSEMBLER.get(), new Item.Properties()));
     private static final DeferredRegister<EntityType<?>> ENTITY_TYPES = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, MOD_ID);
     public static final RegistryObject<EntityType<PhysicsBoxEntity>> PHYSICS_BOX = ENTITY_TYPES.register("physics_box", () ->
         EntityType.Builder.<PhysicsBoxEntity>of(PhysicsBoxEntity::new, MobCategory.MISC)
             .sized(1.0F, 1.0F).clientTrackingRange(8).updateInterval(1).build("spacecraft:physics_box"));
 
     public Spacecraft() {
-        ENTITY_TYPES.register(FMLJavaModLoadingContext.get().getModEventBus());
+        var modBus = FMLJavaModLoadingContext.get().getModEventBus();
+        BLOCKS.register(modBus);
+        ITEMS.register(modBus);
+        ENTITY_TYPES.register(modBus);
+        modBus.addListener(this::addCreativeItems);
         MinecraftForge.EVENT_BUS.addListener(this::registerCommands);
+    }
+
+    private void addCreativeItems(BuildCreativeModeTabContentsEvent event) {
+        if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) event.accept(PHYSICS_ASSEMBLER_ITEM);
     }
 
     private void registerCommands(RegisterCommandsEvent event) {

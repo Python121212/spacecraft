@@ -167,5 +167,5 @@ jobs:
           else
             gh release create "$tag" dist/spacecraft-1.0.4.jar \
               --target "$COMMIT" --title "Forge 1.20.1 prototype ($tag)" \
-              --notes "Rapier の独立した落下・衝突テスト。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
+              --notes "Rapier の箱を叩いて動かす試作。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
           fi

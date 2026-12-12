@@ -8,3 +8,5 @@ run-data/
 .project
 .settings/
 bin/
+target/
+native/Cargo.lock

@@ -4,9 +4,9 @@ license="All Rights Reserved"
 
 [[mods]]
 modId="spacecraft"
-version="1.0.1"
+version="1.0.2"
 displayName="Spacecraft"
-description='''A minimal Forge mod.'''
+description='''An experimental isolated Rapier physics test.'''
 
 [[dependencies.spacecraft]]
 modId="forge"

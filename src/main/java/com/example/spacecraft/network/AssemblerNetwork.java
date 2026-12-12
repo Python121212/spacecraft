@@ -72,8 +72,8 @@ public final class AssemblerNetwork {
         if (!level.hasChunkAt(target) || !level.mayInteract(player, target)
                 || !level.getBlockState(target).equals(Blocks.STONE.defaultBlockState())
                 || level.getBlockEntity(target) != null
-                || !level.getEntities(null, new AABB(target), e -> e.isAlive() && !e.isSpectator()).isEmpty()
-                || !level.getEntities(null, new AABB(pos), e -> e.isAlive() && !e.isSpectator()).isEmpty()) {
+                || !level.getEntities((net.minecraft.world.entity.Entity) null, new AABB(target), e -> e.isAlive() && !e.isSpectator()).isEmpty()
+                || !level.getEntities((net.minecraft.world.entity.Entity) null, new AABB(pos), e -> e.isAlive() && !e.isSpectator()).isEmpty()) {
             player.displayClientMessage(Component.translatable("message.spacecraft.assembly_unsupported"), true);
             return;
         }

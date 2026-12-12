@@ -1,0 +1,64 @@
+name: Build and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build reobfuscated mod
+        run: ./gradlew build
+      - name: Check JAR contents
+        run: |
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile('build/libs/spacecraft-1.0.0.jar') as jar:
+              names = set(jar.namelist())
+              assert 'META-INF/mods.toml' in names
+              assert 'com/example/spacecraft/Spacecraft.class' in names
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spacecraft-forge-1.20.1
+          path: build/libs/spacecraft-1.0.0.jar
+          if-no-files-found: error
+
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: spacecraft-forge-1.20.1
+          path: dist
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tag="build-${COMMIT:0:12}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/spacecraft-1.0.0.jar --clobber
+          else
+            gh release create "$tag" dist/spacecraft-1.0.0.jar \
+              --target "$COMMIT" --title "Forge 1.20.1 ($tag)" \
+              --notes "Minecraft 1.20.1 / Forge 47.2.0 以降用の最小 Mod。コミット: $COMMIT"
+          fi

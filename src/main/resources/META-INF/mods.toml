@@ -4,7 +4,7 @@ license="All Rights Reserved"
 
 [[mods]]
 modId="spacecraft"
-version="1.0.0"
+version="1.0.1"
 displayName="Spacecraft"
 description='''A minimal Forge mod.'''
 

@@ -4,7 +4,7 @@ Minecraft **1.20.1** / **Forge 47.2.0 以降**向けの、機能を追加しな�
 
 ## インストール
 
-[Releases](../../releases/latest) から `spacecraft-1.0.0.jar` をダウンロードし、Forge 1.20.1 の `mods` フォルダーに配置してください。
+[Releases](../../releases/latest) から `spacecraft-1.0.1.jar` をダウンロードし、Forge 1.20.1 の `mods` フォルダーに配置してください。
 
 ## ビルド
 
@@ -14,7 +14,7 @@ Java 17 が必要です。
 ./gradlew build
 ```
 
-Windows では `gradlew.bat build` を実行します。再難読化済み JAR は `build/libs/spacecraft-1.0.0.jar` に出力されます。開発用クライアントは `./gradlew runClient` で起動できます。
+Windows では `gradlew.bat build` を実行します。再難読化済み JAR は `build/libs/spacecraft-1.0.1.jar` に出力されます。開発用クライアントは `./gradlew runClient` で起動できます。
 
 ## GitHub Actions
 

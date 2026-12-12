@@ -1,20 +1,29 @@
 package com.example.spacecraft.entity;
 
 import com.example.spacecraft.physics.RapierNative;
+import com.example.spacecraft.Spacecraft;
+import com.example.spacecraft.block.PhysicsAssemblerBlock;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.network.NetworkHooks;
@@ -28,6 +37,8 @@ import java.util.List;
 /** Experimental single box; terrain is a periodically updated surface snapshot. */
 public class PhysicsBoxEntity extends Entity {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final EntityDataAccessor<Boolean> ASSEMBLED = SynchedEntityData.defineId(PhysicsBoxEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> ASSEMBLER_FACING = SynchedEntityData.defineId(PhysicsBoxEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Float> QX = SynchedEntityData.defineId(PhysicsBoxEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> QY = SynchedEntityData.defineId(PhysicsBoxEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> QZ = SynchedEntityData.defineId(PhysicsBoxEntity.class, EntityDataSerializers.FLOAT);
@@ -36,6 +47,8 @@ public class PhysicsBoxEntity extends Entity {
     private double anchorX, anchorY, anchorZ;
     private BlockPos terrainOrigin;
     private double[] terrainSnapshot;
+    private BlockPos ignoredTarget, ignoredAssembler;
+    private boolean physicsFaulted;
 
     public PhysicsBoxEntity(EntityType<? extends PhysicsBoxEntity> type, Level level) {
         super(type, level);
@@ -44,11 +57,27 @@ public class PhysicsBoxEntity extends Entity {
 
     @Override
     protected void defineSynchedData() {
+        entityData.define(ASSEMBLED, false);
+        entityData.define(ASSEMBLER_FACING, Direction.UP.get3DDataValue());
         entityData.define(QX, 0.0F);
         entityData.define(QY, 0.0F);
         entityData.define(QZ, 0.0F);
         entityData.define(QW, 1.0F);
     }
+
+    public boolean isAssembled() { return entityData.get(ASSEMBLED); }
+    public Direction assemblerFacing() { return Direction.from3DDataValue(entityData.get(ASSEMBLER_FACING)); }
+
+    /** Must be called before initialization, while the original blocks still exist. */
+    public void configureAssembly(Direction facing, BlockPos target, BlockPos assembler) {
+        if (physicsHandle != 0) throw new IllegalStateException("Physics is already initialized");
+        entityData.set(ASSEMBLED, true);
+        entityData.set(ASSEMBLER_FACING, facing.get3DDataValue());
+        ignoredTarget = target.immutable();
+        ignoredAssembler = assembler.immutable();
+    }
+
+    public void clearIgnoredSources() { ignoredTarget = null; ignoredAssembler = null; }
 
     public float qx() { return entityData.get(QX); }
     public float qy() { return entityData.get(QY); }
@@ -65,8 +94,29 @@ public class PhysicsBoxEntity extends Entity {
         terrainOrigin = BlockPos.containing(anchorX, anchorY, anchorZ);
         terrainSnapshot = captureTerrain(terrainOrigin);
         if (terrainSnapshot.length == 0) throw new IllegalStateException("No nearby terrain surface found within 32 blocks below the box");
-        physicsHandle = RapierNative.createBoxWorld(terrainSnapshot);
+        physicsHandle = isAssembled()
+            ? RapierNative.createCompoundBoxWorld(terrainSnapshot, assemblerCollisionBoxes())
+            : RapierNative.createBoxWorld(terrainSnapshot);
         if (physicsHandle == 0) throw new IllegalStateException("Could not create physics world");
+    }
+
+    private double[] assemblerCollisionBoxes() {
+        Direction direction = assemblerFacing();
+        BlockState state = Spacecraft.PHYSICS_ASSEMBLER.get().defaultBlockState()
+            .setValue(PhysicsAssemblerBlock.FACING, direction).setValue(PhysicsAssemblerBlock.LEVER_UP, true);
+        BlockPos pos = BlockPos.containing(anchorX, anchorY, anchorZ).relative(direction);
+        List<AABB> shapes = state.getCollisionShape(level(), pos).toAabbs();
+        double[] result = new double[shapes.size() * 6];
+        int i = 0;
+        for (AABB box : shapes) {
+            result[i++] = direction.getStepX() + box.minX - 0.5;
+            result[i++] = direction.getStepY() + box.minY - 0.5;
+            result[i++] = direction.getStepZ() + box.minZ - 0.5;
+            result[i++] = direction.getStepX() + box.maxX - 0.5;
+            result[i++] = direction.getStepY() + box.maxY - 0.5;
+            result[i++] = direction.getStepZ() + box.maxZ - 0.5;
+        }
+        return result;
     }
 
     /** Capture uppermost block collision shapes; coordinates are relative to the fixed anchor. */
@@ -79,6 +129,7 @@ public class PhysicsBoxEntity extends Entity {
                 for (int y = top; y >= bottom; y--) {
                     BlockPos pos = new BlockPos(x, y, z);
                     if (!level().hasChunkAt(pos)) break;
+                    if (pos.equals(ignoredTarget) || pos.equals(ignoredAssembler)) continue;
                     var shape = level().getBlockState(pos).getCollisionShape(level(), pos);
                     if (shape.isEmpty()) continue;
                     for (AABB box : shape.toAabbs()) {
@@ -98,7 +149,7 @@ public class PhysicsBoxEntity extends Entity {
     @Override
     public void tick() {
         super.tick();
-        if (level().isClientSide) return;
+        if (level().isClientSide || physicsFaulted) return;
         try {
             initializePhysics();
             BlockPos currentOrigin = BlockPos.containing(getX(), getY() + 0.5, getZ());
@@ -116,10 +167,21 @@ public class PhysicsBoxEntity extends Entity {
             setPos(anchorX + pose[0], anchorY + pose[1] - 0.5, anchorZ + pose[2]);
             entityData.set(QX, (float) pose[3]); entityData.set(QY, (float) pose[4]);
             entityData.set(QZ, (float) pose[5]); entityData.set(QW, (float) pose[6]);
-            if (getY() < level().getMinBuildHeight() - 16) discard();
+            if (getY() < level().getMinBuildHeight() - 16) {
+                if (isAssembled()) {
+                    stopPhysics();
+                    setPos(getX(), level().getMinBuildHeight() + 1.0, getZ());
+                    LOGGER.warn("Assembled object reached the void and was frozen for recovery");
+                } else discard();
+            }
         } catch (Exception | LinkageError error) {
-            LOGGER.error("Physics box failed and was removed", error);
-            discard();
+            if (isAssembled()) {
+                LOGGER.error("Assembled physics object was frozen for recovery", error);
+                stopPhysics();
+            } else {
+                LOGGER.error("Physics box failed and was removed", error);
+                discard();
+            }
         }
     }
 
@@ -128,7 +190,7 @@ public class PhysicsBoxEntity extends Entity {
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
-        if (!source.is(DamageTypes.PLAYER_ATTACK) || !(source.getDirectEntity() instanceof Player player)) return false;
+        if (!source.is(DamageTypes.PLAYER_ATTACK) || !(source.getDirectEntity() instanceof Player player) || physicsFaulted) return false;
         if (level().isClientSide) return true;
         try {
             initializePhysics();
@@ -152,6 +214,67 @@ public class PhysicsBoxEntity extends Entity {
     }
 
     @Override
+    public InteractionResult interact(Player player, InteractionHand hand) {
+        if (!isAssembled() || hand != InteractionHand.MAIN_HAND) return InteractionResult.PASS;
+        if (level().isClientSide) return InteractionResult.SUCCESS;
+        if (!player.isShiftKeyDown()) {
+            player.displayClientMessage(Component.translatable("message.spacecraft.recovery_hint"), true);
+            return InteractionResult.CONSUME;
+        }
+        tryRecover(player);
+        return InteractionResult.CONSUME;
+    }
+
+    /** Returns both original blocks only if two empty positions and player permissions are available. */
+    public boolean tryRecover(Player player) {
+        if (!isAssembled() || level().isClientSide || !(level() instanceof ServerLevel server)) return false;
+        BlockPos target = BlockPos.containing(getX(), getY() + 0.5, getZ());
+        BlockPos assembler = target.relative(assemblerFacing());
+        if (!server.hasChunkAt(target) || !server.hasChunkAt(assembler)
+                || !server.mayInteract(player, target) || !server.mayInteract(player, assembler)
+                || !server.getBlockState(target).isAir() || !server.getBlockState(assembler).isAir()
+                || !server.getEntities(this, new AABB(target), e -> e.isAlive() && !e.isSpectator()).isEmpty()
+                || !server.getEntities(this, new AABB(assembler), e -> e.isAlive() && !e.isSpectator()).isEmpty()) {
+            player.displayClientMessage(Component.translatable("message.spacecraft.recovery_blocked"), true);
+            return false;
+        }
+        BlockState assemblerState = Spacecraft.PHYSICS_ASSEMBLER.get().defaultBlockState()
+            .setValue(PhysicsAssemblerBlock.FACING, assemblerFacing()).setValue(PhysicsAssemblerBlock.LEVER_UP, false);
+        boolean placedStone = false;
+        try {
+            placedStone = server.setBlock(target, Blocks.STONE.defaultBlockState(), 3);
+            if (!placedStone || !server.setBlock(assembler, assemblerState, 3)) {
+                throw new IllegalStateException("Could not restore both blocks");
+            }
+            discard();
+            player.displayClientMessage(Component.translatable("message.spacecraft.recovery_success"), true);
+            return true;
+        } catch (Exception error) {
+            if (server.getBlockState(assembler).equals(assemblerState)) server.setBlock(assembler, Blocks.AIR.defaultBlockState(), 3);
+            if (placedStone && server.getBlockState(target).is(Blocks.STONE)) server.setBlock(target, Blocks.AIR.defaultBlockState(), 3);
+            LOGGER.error("Recovery failed; physics object remains", error);
+            player.displayClientMessage(Component.translatable("message.spacecraft.recovery_blocked"), true);
+            return false;
+        }
+    }
+
+    private void stopPhysics() {
+        physicsFaulted = true;
+        if (physicsHandle != 0) {
+            try { RapierNative.destroyBoxWorld(physicsHandle); }
+            catch (Exception | LinkageError error) { LOGGER.error("Could not release physics box", error); }
+            physicsHandle = 0;
+        }
+    }
+
+    // /kill should not silently destroy blocks converted into a prototype physics object.
+    @Override
+    public void kill() { if (!isAssembled()) super.kill(); }
+
+    @Override
+    public AABB getBoundingBoxForCulling() { return isAssembled() ? getBoundingBox().inflate(1.5) : super.getBoundingBoxForCulling(); }
+
+    @Override
     public void remove(RemovalReason reason) {
         if (!level().isClientSide && physicsHandle != 0) {
             try { RapierNative.destroyBoxWorld(physicsHandle); }
@@ -161,7 +284,18 @@ public class PhysicsBoxEntity extends Entity {
         super.remove(reason);
     }
 
-    @Override protected void readAdditionalSaveData(CompoundTag tag) { }
-    @Override protected void addAdditionalSaveData(CompoundTag tag) { }
+    @Override
+    protected void readAdditionalSaveData(CompoundTag tag) {
+        entityData.set(ASSEMBLED, tag.getBoolean("SpacecraftAssembled"));
+        physicsFaulted = tag.getBoolean("SpacecraftPhysicsFaulted");
+        entityData.set(ASSEMBLER_FACING, Direction.from3DDataValue(tag.getInt("SpacecraftFacing")).get3DDataValue());
+    }
+
+    @Override
+    protected void addAdditionalSaveData(CompoundTag tag) {
+        tag.putBoolean("SpacecraftAssembled", isAssembled());
+        tag.putBoolean("SpacecraftPhysicsFaulted", physicsFaulted);
+        tag.putInt("SpacecraftFacing", assemblerFacing().get3DDataValue());
+    }
     @Override public Packet<ClientGamePacketListener> getAddEntityPacket() { return NetworkHooks.getEntitySpawningPacket(this); }
 }

@@ -2,6 +2,7 @@ package com.example.spacecraft.client;
 
 import com.example.spacecraft.Spacecraft;
 import com.example.spacecraft.entity.PhysicsBoxEntity;
+import com.example.spacecraft.block.PhysicsAssemblerBlock;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -32,6 +33,13 @@ public class PhysicsBoxRenderer extends EntityRenderer<PhysicsBoxEntity> {
         pose.mulPose(new Quaternionf(entity.qx(), entity.qy(), entity.qz(), entity.qw()));
         pose.translate(-0.5, -0.5, -0.5);
         context.getBlockRenderDispatcher().renderSingleBlock(Blocks.STONE.defaultBlockState(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
+        if (entity.isAssembled()) {
+            var direction = entity.assemblerFacing();
+            pose.translate(direction.getStepX(), direction.getStepY(), direction.getStepZ());
+            var state = Spacecraft.PHYSICS_ASSEMBLER.get().defaultBlockState()
+                .setValue(PhysicsAssemblerBlock.FACING, direction).setValue(PhysicsAssemblerBlock.LEVER_UP, true);
+            context.getBlockRenderDispatcher().renderSingleBlock(state, pose, buffers, light, OverlayTexture.NO_OVERLAY);
+        }
         pose.popPose();
         super.render(entity, yaw, partialTick, pose, buffers, light);
     }

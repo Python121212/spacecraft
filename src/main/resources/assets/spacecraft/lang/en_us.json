@@ -4,5 +4,11 @@
   "screen.spacecraft.assembler.up": "UP",
   "screen.spacecraft.assembler.down": "DOWN",
   "screen.spacecraft.assembler.drag": "Drag up/down or click a button",
-  "screen.spacecraft.assembler.visual_only": "Visual test only: no assembly"
+  "screen.spacecraft.assembler.visual_only": "Assembles one stone block",
+  "message.spacecraft.assembly_unsupported": "Requires ordinary stone and a clear, permitted space.",
+  "message.spacecraft.assembly_failed": "Assembly failed. Check the original blocks.",
+  "message.spacecraft.assembly_success": "Assembled. Hit the stone part to move it.",
+  "message.spacecraft.recovery_hint": "Sneak and interact with the stone to recover the blocks.",
+  "message.spacecraft.recovery_blocked": "Recovery space is blocked or not permitted.",
+  "message.spacecraft.recovery_success": "Stone and assembler recovered."
 }

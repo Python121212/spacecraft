@@ -26,7 +26,7 @@ import net.minecraftforge.fml.DistExecutor;
 import java.util.EnumMap;
 import java.util.Map;
 
-/** The lever controls visual state only. FACING points away from its attached surface. */
+/** FACING points away from its attached surface. */
 public class PhysicsAssemblerBlock extends DirectionalBlock {
     public static final BooleanProperty LEVER_UP = BooleanProperty.create("lever_up");
     private static final Map<Direction, VoxelShape> DOWN_SHAPES = makeShapes(false);

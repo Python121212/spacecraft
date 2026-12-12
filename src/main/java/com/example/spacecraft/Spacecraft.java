@@ -1,6 +1,7 @@
 package com.example.spacecraft;
 
 import com.example.spacecraft.physics.RapierNative;
+import com.example.spacecraft.network.AssemblerNetwork;
 import com.example.spacecraft.block.PhysicsAssemblerBlock;
 import com.example.spacecraft.entity.PhysicsBoxEntity;
 import com.mojang.brigadier.CommandDispatcher;
@@ -45,6 +46,7 @@ public class Spacecraft {
             .sized(1.0F, 1.0F).clientTrackingRange(8).updateInterval(1).build("spacecraft:physics_box"));
 
     public Spacecraft() {
+        AssemblerNetwork.register();
         var modBus = FMLJavaModLoadingContext.get().getModEventBus();
         BLOCKS.register(modBus);
         ITEMS.register(modBus);

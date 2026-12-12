@@ -117,6 +117,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Test lever gestures
+        run: |
+          mkdir -p gesture-test
+          javac -d gesture-test src/main/java/com/example/spacecraft/client/LeverGesture.java tests/LeverGestureTest.java
+          java -cp gesture-test LeverGestureTest
       - uses: gradle/actions/setup-gradle@v4
       - name: Build reobfuscated mod
         run: ./gradlew build
@@ -125,7 +130,7 @@ jobs:
           python3 - <<'PY'
           import json
           from zipfile import ZipFile
-          with ZipFile('build/libs/spacecraft-1.0.5.jar') as jar:
+          with ZipFile('build/libs/spacecraft-1.0.6.jar') as jar:
               names = set(jar.namelist())
               assert 'META-INF/mods.toml' in names
               assert json.loads(jar.read('pack.mcmeta'))['pack']['pack_format'] == 15
@@ -134,11 +139,16 @@ jobs:
               assert 'com/example/spacecraft/entity/PhysicsBoxEntity.class' in names
               assert 'com/example/spacecraft/client/PhysicsBoxRenderer.class' in names
               assert 'com/example/spacecraft/block/PhysicsAssemblerBlock.class' in names
+              assert 'com/example/spacecraft/client/AssemblerScreen.class' in names
+              assert 'com/example/spacecraft/network/AssemblerNetwork.class' in names
               prefix = 'assets/spacecraft/'
               state = json.loads(jar.read(prefix + 'blockstates/physics_assembler.json'))
-              assert set(state['variants']) == {f'facing={d}' for d in ('up', 'down', 'north', 'south', 'east', 'west')}
+              assert set(state['variants']) == {f'facing={d},lever_up={v}' for d in ('up', 'down', 'north', 'south', 'east', 'west') for v in ('true', 'false')}
               model = json.loads(jar.read(prefix + 'models/block/physics_assembler.json'))
               assert len(model['elements']) >= 10
+              model_up = json.loads(jar.read(prefix + 'models/block/physics_assembler_up.json'))
+              assert model['elements'][16]['rotation']['angle'] == 22.5
+              assert model_up['elements'][16]['rotation']['angle'] == -22.5
               for texture in model['textures'].values():
                   if texture.startswith('spacecraft:block/'):
                       assert prefix + 'textures/block/' + texture.split('/')[-1] + '.png' in names, texture
@@ -152,7 +162,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: spacecraft-forge-1.20.1
-          path: build/libs/spacecraft-1.0.5.jar
+          path: build/libs/spacecraft-1.0.6.jar
           if-no-files-found: error
 
   release:
@@ -175,9 +185,9 @@ jobs:
           set -euo pipefail
           tag="build-${COMMIT:0:12}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/spacecraft-1.0.5.jar --clobber
+            gh release upload "$tag" dist/spacecraft-1.0.6.jar --clobber
           else
-            gh release create "$tag" dist/spacecraft-1.0.5.jar \
+            gh release create "$tag" dist/spacecraft-1.0.6.jar \
               --target "$COMMIT" --title "Forge 1.20.1 prototype ($tag)" \
-              --notes "Physics Assembler の見た目と Rapier 箱の試作。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
+              --notes "Physics Assembler のレバー操作と Rapier 箱の試作。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
           fi

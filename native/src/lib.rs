@@ -73,6 +73,7 @@ struct BoxWorld {
     narrow: NarrowPhase,
     bodies: RigidBodySet,
     colliders: ColliderSet,
+    terrain: Vec<ColliderHandle>,
     impulses: ImpulseJointSet,
     joints: MultibodyJointSet,
     ccd: CCDSolver,
@@ -83,16 +84,29 @@ impl BoxWorld {
     fn new(boxes: &[f64]) -> Self {
         let mut bodies = RigidBodySet::new();
         let mut colliders = ColliderSet::new();
+        let mut terrain = Vec::new();
         for b in boxes.chunks_exact(6) {
             let center = vector![((b[0] + b[3]) * 0.5) as f32, ((b[1] + b[4]) * 0.5) as f32, ((b[2] + b[5]) * 0.5) as f32];
             let half = vector![((b[3] - b[0]) * 0.5) as f32, ((b[4] - b[1]) * 0.5) as f32, ((b[5] - b[2]) * 0.5) as f32];
-            colliders.insert(ColliderBuilder::cuboid(half.x, half.y, half.z).translation(center).build());
+            terrain.push(colliders.insert(ColliderBuilder::cuboid(half.x, half.y, half.z).translation(center).build()));
         }
         let cube = bodies.insert(RigidBodyBuilder::dynamic().translation(vector![0.0, 0.0, 0.0]).build());
         colliders.insert_with_parent(ColliderBuilder::cuboid(0.5, 0.5, 0.5).friction(0.7).build(), cube, &mut bodies);
         Self { pipeline: PhysicsPipeline::new(), islands: IslandManager::new(), broad: BroadPhaseMultiSap::new(),
-            narrow: NarrowPhase::new(), bodies, colliders, impulses: ImpulseJointSet::new(),
+            narrow: NarrowPhase::new(), bodies, colliders, terrain, impulses: ImpulseJointSet::new(),
             joints: MultibodyJointSet::new(), ccd: CCDSolver::new(), cube }
+    }
+
+    fn set_terrain(&mut self, boxes: &[f64]) {
+        for handle in self.terrain.drain(..) {
+            self.colliders.remove(handle, &mut self.islands, &mut self.bodies, false);
+        }
+        for b in boxes.chunks_exact(6) {
+            let center = vector![((b[0] + b[3]) * 0.5) as f32, ((b[1] + b[4]) * 0.5) as f32, ((b[2] + b[5]) * 0.5) as f32];
+            let half = vector![((b[3] - b[0]) * 0.5) as f32, ((b[4] - b[1]) * 0.5) as f32, ((b[5] - b[2]) * 0.5) as f32];
+            self.terrain.push(self.colliders.insert(ColliderBuilder::cuboid(half.x, half.y, half.z).translation(center).build()));
+        }
+        self.bodies[self.cube].wake_up(true);
     }
 
     fn step(&mut self) -> [f64; 7] {
@@ -110,6 +124,20 @@ impl BoxWorld {
     }
 }
 
+fn read_terrain(env: &mut JNIEnv, data: &JDoubleArray) -> Result<Vec<f64>, String> {
+    let len = env.get_array_length(data).map_err(|e| e.to_string())? as usize;
+    if len % 6 != 0 || len > 512 * 6 { return Err("Invalid terrain collider count".into()); }
+    let mut boxes = vec![0.0; len];
+    env.get_double_array_region(data, 0, &mut boxes).map_err(|e| e.to_string())?;
+    for b in boxes.chunks_exact(6) {
+        if b.iter().any(|v| !v.is_finite() || v.abs() > 1_000_000.0)
+            || b[0] >= b[3] || b[1] >= b[4] || b[2] >= b[5] {
+            return Err("Invalid terrain collider".into());
+        }
+    }
+    Ok(boxes)
+}
+
 static WORLDS: OnceLock<Mutex<HashMap<i64, BoxWorld>>> = OnceLock::new();
 static NEXT_WORLD: AtomicI64 = AtomicI64::new(1);
 fn worlds() -> &'static Mutex<HashMap<i64, BoxWorld>> { WORLDS.get_or_init(|| Mutex::new(HashMap::new())) }
@@ -119,16 +147,7 @@ pub extern "system" fn Java_com_example_spacecraft_physics_RapierNative_createBo
     mut env: JNIEnv, _class: JClass, data: JDoubleArray,
 ) -> jlong {
     let run = catch_unwind(AssertUnwindSafe(|| -> Result<i64, String> {
-        let len = env.get_array_length(&data).map_err(|e| e.to_string())? as usize;
-        if len % 6 != 0 || len > 512 * 6 { return Err("Invalid terrain collider count".into()); }
-        let mut boxes = vec![0.0; len];
-        env.get_double_array_region(&data, 0, &mut boxes).map_err(|e| e.to_string())?;
-        for b in boxes.chunks_exact(6) {
-            if b.iter().any(|v| !v.is_finite() || v.abs() > 1_000_000.0)
-                || b[0] >= b[3] || b[1] >= b[4] || b[2] >= b[5] {
-                return Err("Invalid terrain collider".into());
-            }
-        }
+        let boxes = read_terrain(&mut env, &data)?;
         let mut registry = worlds().lock().map_err(|_| "Physics registry poisoned")?;
         if registry.len() >= 64 { return Err("Physics box limit reached (64)".into()); }
         let id = NEXT_WORLD.fetch_add(1, Ordering::Relaxed);
@@ -166,5 +185,45 @@ pub extern "system" fn Java_com_example_spacecraft_physics_RapierNative_destroyB
 ) {
     if let Err(error) = worlds().lock().map(|mut registry| { registry.remove(&id); }) {
         let _ = env.throw_new("java/lang/IllegalStateException", format!("Physics cleanup failed: {error}"));
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_example_spacecraft_physics_RapierNative_updateBoxTerrain(
+    mut env: JNIEnv, _class: JClass, id: jlong, data: JDoubleArray,
+) {
+    let run = catch_unwind(AssertUnwindSafe(|| -> Result<(), String> {
+        let boxes = read_terrain(&mut env, &data)?;
+        let mut registry = worlds().lock().map_err(|_| "Physics registry poisoned")?;
+        registry.get_mut(&id).ok_or("Physics world is closed")?.set_terrain(&boxes);
+        Ok(())
+    }));
+    match run {
+        Ok(Ok(())) => (),
+        Ok(Err(message)) => { let _ = env.throw_new("java/lang/IllegalStateException", message); },
+        Err(_) => { let _ = env.throw_new("java/lang/IllegalStateException", "Terrain update failed"); },
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_example_spacecraft_physics_RapierNative_impulseBoxWorld(
+    mut env: JNIEnv, _class: JClass, id: jlong,
+    ix: jdouble, iy: jdouble, iz: jdouble, px: jdouble, py: jdouble, pz: jdouble,
+) {
+    let run = catch_unwind(AssertUnwindSafe(|| -> Result<(), String> {
+        if [ix, iy, iz].iter().any(|v| !v.is_finite() || v.abs() > 32.0)
+            || [px, py, pz].iter().any(|v| !v.is_finite() || v.abs() > 1_000_000.0) {
+            return Err("Invalid impulse or point".into());
+        }
+        let mut registry = worlds().lock().map_err(|_| "Physics registry poisoned")?;
+        let world = registry.get_mut(&id).ok_or("Physics world is closed")?;
+        world.bodies[world.cube].apply_impulse_at_point(
+            vector![ix as f32, iy as f32, iz as f32], point![px as f32, py as f32, pz as f32], true);
+        Ok(())
+    }));
+    match run {
+        Ok(Ok(())) => (),
+        Ok(Err(message)) => { let _ = env.throw_new("java/lang/IllegalStateException", message); },
+        Err(_) => { let _ = env.throw_new("java/lang/IllegalStateException", "Physics impulse failed"); },
     }
 }

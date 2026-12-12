@@ -4,7 +4,7 @@ license="All Rights Reserved"
 
 [[mods]]
 modId="spacecraft"
-version="1.0.3"
+version="1.0.4"
 displayName="Spacecraft"
 description='''An experimental Rapier physics box and test.'''
 

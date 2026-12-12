@@ -1,3 +1,8 @@
 {
-  "block.spacecraft.physics_assembler": "Physics Assembler"
+  "block.spacecraft.physics_assembler": "Physics Assembler",
+  "screen.spacecraft.assembler.title": "Physics Assembler",
+  "screen.spacecraft.assembler.up": "UP",
+  "screen.spacecraft.assembler.down": "DOWN",
+  "screen.spacecraft.assembler.drag": "Drag up/down or click a button",
+  "screen.spacecraft.assembler.visual_only": "Visual test only: no assembly"
 }

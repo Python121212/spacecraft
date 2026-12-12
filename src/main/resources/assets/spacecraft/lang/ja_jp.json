@@ -1,3 +1,8 @@
 {
-  "block.spacecraft.physics_assembler": "物理アセンブラー"
+  "block.spacecraft.physics_assembler": "物理アセンブラー",
+  "screen.spacecraft.assembler.title": "物理アセンブラー",
+  "screen.spacecraft.assembler.up": "上げる",
+  "screen.spacecraft.assembler.down": "下げる",
+  "screen.spacecraft.assembler.drag": "上下にドラッグ または ボタンを押す",
+  "screen.spacecraft.assembler.visual_only": "表示テスト：物理化はまだできません"
 }

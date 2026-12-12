@@ -4,9 +4,9 @@ license="All Rights Reserved"
 
 [[mods]]
 modId="spacecraft"
-version="1.0.5"
+version="1.0.6"
 displayName="Spacecraft"
-description='''A visual Physics Assembler prototype and experimental Rapier box.'''
+description='''A Physics Assembler lever prototype and experimental Rapier box.'''
 
 [[dependencies.spacecraft]]
 modId="forge"

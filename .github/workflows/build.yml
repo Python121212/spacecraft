@@ -125,12 +125,14 @@ jobs:
           python3 - <<'PY'
           import json
           from zipfile import ZipFile
-          with ZipFile('build/libs/spacecraft-1.0.2.jar') as jar:
+          with ZipFile('build/libs/spacecraft-1.0.3.jar') as jar:
               names = set(jar.namelist())
               assert 'META-INF/mods.toml' in names
               assert json.loads(jar.read('pack.mcmeta'))['pack']['pack_format'] == 15
               assert 'com/example/spacecraft/Spacecraft.class' in names
               assert 'com/example/spacecraft/physics/RapierNative.class' in names
+              assert 'com/example/spacecraft/entity/PhysicsBoxEntity.class' in names
+              assert 'com/example/spacecraft/client/PhysicsBoxRenderer.class' in names
               for name in ('linux-x86_64/spacecraft_physics.so', 'windows-x86_64/spacecraft_physics.dll', 'android-arm64/spacecraft_physics.so'):
                   assert 'natives/' + name in names, name
               assert 'THIRD-PARTY-LICENSES.txt' in names
@@ -138,7 +140,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: spacecraft-forge-1.20.1
-          path: build/libs/spacecraft-1.0.2.jar
+          path: build/libs/spacecraft-1.0.3.jar
           if-no-files-found: error
 
   release:
@@ -161,9 +163,9 @@ jobs:
           set -euo pipefail
           tag="build-${COMMIT:0:12}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/spacecraft-1.0.2.jar --clobber
+            gh release upload "$tag" dist/spacecraft-1.0.3.jar --clobber
           else
-            gh release create "$tag" dist/spacecraft-1.0.2.jar \
+            gh release create "$tag" dist/spacecraft-1.0.3.jar \
               --target "$COMMIT" --title "Forge 1.20.1 prototype ($tag)" \
               --notes "Rapier の独立した落下・衝突テスト。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
           fi

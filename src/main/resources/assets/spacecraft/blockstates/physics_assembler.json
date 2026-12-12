@@ -15,40 +15,40 @@
       "x": 180
     },
     "facing=north,lever_up=false": {
-      "model": "spacecraft:block/physics_assembler",
-      "x": 90
-    },
-    "facing=north,lever_up=true": {
       "model": "spacecraft:block/physics_assembler_up",
       "x": 90
     },
-    "facing=south,lever_up=false": {
+    "facing=north,lever_up=true": {
       "model": "spacecraft:block/physics_assembler",
+      "x": 90
+    },
+    "facing=south,lever_up=false": {
+      "model": "spacecraft:block/physics_assembler_up",
       "x": 90,
       "y": 180
     },
     "facing=south,lever_up=true": {
-      "model": "spacecraft:block/physics_assembler_up",
+      "model": "spacecraft:block/physics_assembler",
       "x": 90,
       "y": 180
     },
     "facing=east,lever_up=false": {
-      "model": "spacecraft:block/physics_assembler",
+      "model": "spacecraft:block/physics_assembler_up",
       "x": 90,
       "y": 90
     },
     "facing=east,lever_up=true": {
-      "model": "spacecraft:block/physics_assembler_up",
+      "model": "spacecraft:block/physics_assembler",
       "x": 90,
       "y": 90
     },
     "facing=west,lever_up=false": {
-      "model": "spacecraft:block/physics_assembler",
+      "model": "spacecraft:block/physics_assembler_up",
       "x": 90,
       "y": 270
     },
     "facing=west,lever_up=true": {
-      "model": "spacecraft:block/physics_assembler_up",
+      "model": "spacecraft:block/physics_assembler",
       "x": 90,
       "y": 270
     }

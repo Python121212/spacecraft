@@ -93,7 +93,9 @@ public class PhysicsAssemblerBlock extends DirectionalBlock {
                     double y = box[(mask & 2) == 0 ? 1 : 4];
                     double z = box[(mask & 4) == 0 ? 2 : 5];
                     if (index == 4 || index == 5) {
-                        double angle = Math.toRadians(up ? -22.5 : 22.5);
+                        boolean onWall = direction != Direction.UP && direction != Direction.DOWN;
+                        boolean useUpPose = LeverOrientation.useUpPose(up, onWall);
+                        double angle = Math.toRadians(useUpPose ? -22.5 : 22.5);
                         double dy = y - 7, dz = z - 8;
                         y = 7 + dy * Math.cos(angle) - dz * Math.sin(angle);
                         z = 8 + dy * Math.sin(angle) + dz * Math.cos(angle);

@@ -1,0 +1,49 @@
+package com.example.spacecraft.client;
+
+import com.example.spacecraft.Spacecraft;
+import com.example.spacecraft.entity.PhysicsBoxEntity;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.EntityRenderersEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import org.joml.Quaternionf;
+
+public class PhysicsBoxRenderer extends EntityRenderer<PhysicsBoxEntity> {
+    private final EntityRendererProvider.Context context;
+
+    public PhysicsBoxRenderer(EntityRendererProvider.Context context) {
+        super(context);
+        this.context = context;
+        this.shadowRadius = 0.5F;
+    }
+
+    @Override
+    public void render(PhysicsBoxEntity entity, float yaw, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
+        pose.pushPose();
+        pose.translate(0, 0.5, 0);
+        pose.mulPose(new Quaternionf(entity.qx(), entity.qy(), entity.qz(), entity.qw()));
+        pose.translate(-0.5, -0.5, -0.5);
+        context.getBlockRenderDispatcher().renderSingleBlock(Blocks.STONE.defaultBlockState(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
+        pose.popPose();
+        super.render(entity, yaw, partialTick, pose, buffers, light);
+    }
+
+    @Override
+    public ResourceLocation getTextureLocation(PhysicsBoxEntity entity) { return TextureAtlas.LOCATION_BLOCKS; }
+
+    @Mod.EventBusSubscriber(modid = Spacecraft.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
+    public static final class Registration {
+        @SubscribeEvent
+        public static void register(EntityRenderersEvent.RegisterRenderers event) {
+            event.registerEntityRenderer(Spacecraft.PHYSICS_BOX.get(), PhysicsBoxRenderer::new);
+        }
+    }
+}

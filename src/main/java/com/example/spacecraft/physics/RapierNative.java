@@ -42,6 +42,10 @@ public final class RapierNative {
     /** First height, minimum height, final height, final vertical velocity, step count. */
     public static native double[] dropTest();
 
+    public static native long createBoxWorld(double[] terrainBoxes);
+    public static native double[] stepBoxWorld(long handle);
+    public static native void destroyBoxWorld(long handle);
+
     public static boolean validResult(double[] values) {
         return values != null && values.length == 5
             && Double.isFinite(values[0]) && values[0] < 3.0 && values[0] > 2.9

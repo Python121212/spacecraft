@@ -59,3 +59,112 @@ pub extern "system" fn Java_com_example_spacecraft_physics_RapierNative_dropTest
         }
     }
 }
+
+use jni::objects::JDoubleArray;
+use jni::sys::{jdouble, jlong};
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicI64, Ordering};
+
+struct BoxWorld {
+    pipeline: PhysicsPipeline,
+    islands: IslandManager,
+    broad: BroadPhaseMultiSap,
+    narrow: NarrowPhase,
+    bodies: RigidBodySet,
+    colliders: ColliderSet,
+    impulses: ImpulseJointSet,
+    joints: MultibodyJointSet,
+    ccd: CCDSolver,
+    cube: RigidBodyHandle,
+}
+
+impl BoxWorld {
+    fn new(boxes: &[f64]) -> Self {
+        let mut bodies = RigidBodySet::new();
+        let mut colliders = ColliderSet::new();
+        for b in boxes.chunks_exact(6) {
+            let center = vector![((b[0] + b[3]) * 0.5) as f32, ((b[1] + b[4]) * 0.5) as f32, ((b[2] + b[5]) * 0.5) as f32];
+            let half = vector![((b[3] - b[0]) * 0.5) as f32, ((b[4] - b[1]) * 0.5) as f32, ((b[5] - b[2]) * 0.5) as f32];
+            colliders.insert(ColliderBuilder::cuboid(half.x, half.y, half.z).translation(center).build());
+        }
+        let cube = bodies.insert(RigidBodyBuilder::dynamic().translation(vector![0.0, 0.0, 0.0]).build());
+        colliders.insert_with_parent(ColliderBuilder::cuboid(0.5, 0.5, 0.5).friction(0.7).build(), cube, &mut bodies);
+        Self { pipeline: PhysicsPipeline::new(), islands: IslandManager::new(), broad: BroadPhaseMultiSap::new(),
+            narrow: NarrowPhase::new(), bodies, colliders, impulses: ImpulseJointSet::new(),
+            joints: MultibodyJointSet::new(), ccd: CCDSolver::new(), cube }
+    }
+
+    fn step(&mut self) -> [f64; 7] {
+        let mut p = IntegrationParameters::default();
+        p.dt = 1.0 / 60.0;
+        for _ in 0..3 {
+            self.pipeline.step(&vector![0.0, -9.81, 0.0], &p, &mut self.islands, &mut self.broad,
+                &mut self.narrow, &mut self.bodies, &mut self.colliders, &mut self.impulses,
+                &mut self.joints, &mut self.ccd, None, &(), &());
+        }
+        let body = &self.bodies[self.cube];
+        let v = body.translation();
+        let q = body.rotation().quaternion();
+        [v.x as f64, v.y as f64, v.z as f64, q.i as f64, q.j as f64, q.k as f64, q.w as f64]
+    }
+}
+
+static WORLDS: OnceLock<Mutex<HashMap<i64, BoxWorld>>> = OnceLock::new();
+static NEXT_WORLD: AtomicI64 = AtomicI64::new(1);
+fn worlds() -> &'static Mutex<HashMap<i64, BoxWorld>> { WORLDS.get_or_init(|| Mutex::new(HashMap::new())) }
+
+#[no_mangle]
+pub extern "system" fn Java_com_example_spacecraft_physics_RapierNative_createBoxWorld(
+    mut env: JNIEnv, _class: JClass, data: JDoubleArray,
+) -> jlong {
+    let run = catch_unwind(AssertUnwindSafe(|| -> Result<i64, String> {
+        let len = env.get_array_length(&data).map_err(|e| e.to_string())? as usize;
+        if len % 6 != 0 || len > 512 * 6 { return Err("Invalid terrain collider count".into()); }
+        let mut boxes = vec![0.0; len];
+        env.get_double_array_region(&data, 0, &mut boxes).map_err(|e| e.to_string())?;
+        for b in boxes.chunks_exact(6) {
+            if b.iter().any(|v| !v.is_finite() || v.abs() > 1_000_000.0)
+                || b[0] >= b[3] || b[1] >= b[4] || b[2] >= b[5] {
+                return Err("Invalid terrain collider".into());
+            }
+        }
+        let mut registry = worlds().lock().map_err(|_| "Physics registry poisoned")?;
+        if registry.len() >= 64 { return Err("Physics box limit reached (64)".into()); }
+        let id = NEXT_WORLD.fetch_add(1, Ordering::Relaxed);
+        registry.insert(id, BoxWorld::new(&boxes));
+        Ok(id)
+    }));
+    match run {
+        Ok(Ok(id)) => id,
+        Ok(Err(message)) => { let _ = env.throw_new("java/lang/IllegalStateException", message); 0 },
+        Err(_) => { let _ = env.throw_new("java/lang/IllegalStateException", "Physics creation failed"); 0 },
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_example_spacecraft_physics_RapierNative_stepBoxWorld(
+    mut env: JNIEnv, _class: JClass, id: jlong,
+) -> jdoubleArray {
+    let run = catch_unwind(AssertUnwindSafe(|| -> Result<[f64; 7], String> {
+        let mut registry = worlds().lock().map_err(|_| "Physics registry poisoned")?;
+        Ok(registry.get_mut(&id).ok_or("Physics world is closed")?.step())
+    }));
+    match run {
+        Ok(Ok(values)) => match env.new_double_array(7) {
+            Ok(array) => if env.set_double_array_region(&array, 0, &values).is_ok() { array.into_raw() } else { std::ptr::null_mut() },
+            Err(_) => std::ptr::null_mut(),
+        },
+        Ok(Err(message)) => { let _ = env.throw_new("java/lang/IllegalStateException", message); std::ptr::null_mut() },
+        Err(_) => { let _ = env.throw_new("java/lang/IllegalStateException", "Physics step failed"); std::ptr::null_mut() },
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_example_spacecraft_physics_RapierNative_destroyBoxWorld(
+    mut env: JNIEnv, _class: JClass, id: jlong,
+) {
+    if let Err(error) = worlds().lock().map(|mut registry| { registry.remove(&id); }) {
+        let _ = env.throw_new("java/lang/IllegalStateException", format!("Physics cleanup failed: {error}"));
+    }
+}

@@ -81,7 +81,7 @@ struct BoxWorld {
 }
 
 impl BoxWorld {
-    fn new(boxes: &[f64]) -> Self {
+    fn new(boxes: &[f64], attached_boxes: &[f64]) -> Self {
         let mut bodies = RigidBodySet::new();
         let mut colliders = ColliderSet::new();
         let mut terrain = Vec::new();
@@ -92,6 +92,13 @@ impl BoxWorld {
         }
         let cube = bodies.insert(RigidBodyBuilder::dynamic().translation(vector![0.0, 0.0, 0.0]).build());
         colliders.insert_with_parent(ColliderBuilder::cuboid(0.5, 0.5, 0.5).friction(0.7).build(), cube, &mut bodies);
+        // Every attached shape shares the same rigid body and transform as the stone cube.
+        for b in attached_boxes.chunks_exact(6) {
+            let center = vector![((b[0] + b[3]) * 0.5) as f32, ((b[1] + b[4]) * 0.5) as f32, ((b[2] + b[5]) * 0.5) as f32];
+            let half = vector![((b[3] - b[0]) * 0.5) as f32, ((b[4] - b[1]) * 0.5) as f32, ((b[5] - b[2]) * 0.5) as f32];
+            let collider = ColliderBuilder::cuboid(half.x, half.y, half.z).translation(center).density(0.2).friction(0.7).build();
+            colliders.insert_with_parent(collider, cube, &mut bodies);
+        }
         Self { pipeline: PhysicsPipeline::new(), islands: IslandManager::new(), broad: BroadPhaseMultiSap::new(),
             narrow: NarrowPhase::new(), bodies, colliders, terrain, impulses: ImpulseJointSet::new(),
             joints: MultibodyJointSet::new(), ccd: CCDSolver::new(), cube }
@@ -151,13 +158,36 @@ pub extern "system" fn Java_com_example_spacecraft_physics_RapierNative_createBo
         let mut registry = worlds().lock().map_err(|_| "Physics registry poisoned")?;
         if registry.len() >= 64 { return Err("Physics box limit reached (64)".into()); }
         let id = NEXT_WORLD.fetch_add(1, Ordering::Relaxed);
-        registry.insert(id, BoxWorld::new(&boxes));
+        registry.insert(id, BoxWorld::new(&boxes, &[]));
         Ok(id)
     }));
     match run {
         Ok(Ok(id)) => id,
         Ok(Err(message)) => { let _ = env.throw_new("java/lang/IllegalStateException", message); 0 },
         Err(_) => { let _ = env.throw_new("java/lang/IllegalStateException", "Physics creation failed"); 0 },
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_example_spacecraft_physics_RapierNative_createCompoundBoxWorld(
+    mut env: JNIEnv, _class: JClass, terrain: JDoubleArray, attached: JDoubleArray,
+) -> jlong {
+    let run = catch_unwind(AssertUnwindSafe(|| -> Result<i64, String> {
+        let terrain_boxes = read_terrain(&mut env, &terrain)?;
+        let attached_boxes = read_terrain(&mut env, &attached)?;
+        if attached_boxes.is_empty() { return Err("No assembler collision shapes".into()); }
+        // Keep the attached collider close to the single base block.
+        if attached_boxes.iter().any(|v| v.abs() > 2.0) { return Err("Invalid assembler collision shape".into()); }
+        let mut registry = worlds().lock().map_err(|_| "Physics registry poisoned")?;
+        if registry.len() >= 64 { return Err("Physics box limit reached (64)".into()); }
+        let id = NEXT_WORLD.fetch_add(1, Ordering::Relaxed);
+        registry.insert(id, BoxWorld::new(&terrain_boxes, &attached_boxes));
+        Ok(id)
+    }));
+    match run {
+        Ok(Ok(id)) => id,
+        Ok(Err(message)) => { let _ = env.throw_new("java/lang/IllegalStateException", message); 0 },
+        Err(_) => { let _ = env.throw_new("java/lang/IllegalStateException", "Compound physics creation failed"); 0 },
     }
 }
 

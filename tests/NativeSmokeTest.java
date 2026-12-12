@@ -34,6 +34,29 @@ public class NativeSmokeTest {
         } finally {
             RapierNative.destroyBoxWorld(handle);
         }
+        // An attached lower collider must land before the stone cube: both are one rigid body.
+        long compound = RapierNative.createCompoundBoxWorld(
+            new double[] {-10, -4, -10, 10, -3, 10},
+            new double[] {-0.5, -1.5, -0.5, 0.5, -0.5, 0.5});
+        try {
+            double[] compoundPose = null;
+            for (int i = 0; i < 80; i++) compoundPose = RapierNative.stepBoxWorld(compound);
+            System.out.println("Compound box landing: " + Arrays.toString(compoundPose));
+            if (compoundPose == null || compoundPose[1] < -1.65 || compoundPose[1] > -1.35)
+                throw new AssertionError("Attached collider did not land with stone");
+            double x = compoundPose[0];
+            RapierNative.impulseBoxWorld(compound, 4, 0.65, 0, x, compoundPose[1] + 0.4, compoundPose[2]);
+            for (int i = 0; i < 5; i++) compoundPose = RapierNative.stepBoxWorld(compound);
+            if (compoundPose[0] <= x + 0.02) throw new AssertionError("Compound body did not move");
+        } finally {
+            RapierNative.destroyBoxWorld(compound);
+        }
+        try {
+            RapierNative.createCompoundBoxWorld(new double[] {}, new double[] {});
+            throw new AssertionError("Missing attached shape should fail");
+        } catch (IllegalStateException expected) {
+            System.out.println("Empty compound shape correctly rejected");
+        }
         try {
             RapierNative.stepBoxWorld(handle);
             throw new AssertionError("Closed handle should fail");

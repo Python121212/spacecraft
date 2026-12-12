@@ -126,13 +126,27 @@ jobs:
           python3 tests/test_assembler_orientation.py
       - uses: gradle/actions/setup-gradle@v4
       - name: Build reobfuscated mod
-        run: ./gradlew build
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew build 2>&1 | tee gradle-build.log || {
+            python3 - <<'PY'
+          import re
+          from pathlib import Path
+          lines = Path('gradle-build.log').read_text(errors='replace').splitlines()
+          for i, line in enumerate(lines):
+              if re.search(r'error:|^\* What went wrong:|^> |^Execution failed|^Caused by:', line):
+                  text = ' '.join(lines[i:i+4]).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                  print('::error::' + text)
+          PY
+            exit 1
+          }
       - name: Check JAR contents
         run: |
           python3 - <<'PY'
           import json
           from zipfile import ZipFile
-          with ZipFile('build/libs/spacecraft-1.0.7.jar') as jar:
+          with ZipFile('build/libs/spacecraft-1.0.8.jar') as jar:
               names = set(jar.namelist())
               assert 'META-INF/mods.toml' in names
               assert json.loads(jar.read('pack.mcmeta'))['pack']['pack_format'] == 15
@@ -164,7 +178,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: spacecraft-forge-1.20.1
-          path: build/libs/spacecraft-1.0.7.jar
+          path: build/libs/spacecraft-1.0.8.jar
           if-no-files-found: error
 
   release:
@@ -187,9 +201,9 @@ jobs:
           set -euo pipefail
           tag="build-${COMMIT:0:12}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/spacecraft-1.0.7.jar --clobber
+            gh release upload "$tag" dist/spacecraft-1.0.8.jar --clobber
           else
-            gh release create "$tag" dist/spacecraft-1.0.7.jar \
+            gh release create "$tag" dist/spacecraft-1.0.8.jar \
               --target "$COMMIT" --title "Forge 1.20.1 prototype ($tag)" \
-              --notes "壁面設置時のレバー上下を修正した Physics Assembler の試作。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
+              --notes "石1個と Physics Assembler を一体の剛体にする試作。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
           fi

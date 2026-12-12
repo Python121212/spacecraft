@@ -45,6 +45,8 @@ public final class RapierNative {
     public static native long createBoxWorld(double[] terrainBoxes);
     public static native double[] stepBoxWorld(long handle);
     public static native void destroyBoxWorld(long handle);
+    public static native void updateBoxTerrain(long handle, double[] terrainBoxes);
+    public static native void impulseBoxWorld(long handle, double ix, double iy, double iz, double px, double py, double pz);
 
     public static boolean validResult(double[] values) {
         return values != null && values.length == 5

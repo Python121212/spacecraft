@@ -1,0 +1,30 @@
+{
+  "variants": {
+    "facing=up": {
+      "model": "spacecraft:block/physics_assembler"
+    },
+    "facing=down": {
+      "model": "spacecraft:block/physics_assembler",
+      "x": 180
+    },
+    "facing=north": {
+      "model": "spacecraft:block/physics_assembler",
+      "x": 90
+    },
+    "facing=south": {
+      "model": "spacecraft:block/physics_assembler",
+      "x": 90,
+      "y": 180
+    },
+    "facing=east": {
+      "model": "spacecraft:block/physics_assembler",
+      "x": 90,
+      "y": 90
+    },
+    "facing=west": {
+      "model": "spacecraft:block/physics_assembler",
+      "x": 90,
+      "y": 270
+    }
+  }
+}

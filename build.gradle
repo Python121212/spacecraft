@@ -1,9 +1,24 @@
+buildscript {
+    repositories {
+        maven { url = 'https://maven.minecraftforge.net/' }
+        maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+    }
+    dependencies { classpath 'org.spongepowered:mixingradle:0.7-SNAPSHOT' }
+}
+
 plugins {
     id 'net.minecraftforge.gradle' version '6.0.24'
 }
 
+apply plugin: 'org.spongepowered.mixin'
+
+mixin {
+    add sourceSets.main, 'spacecraft.refmap.json'
+    config 'spacecraft.mixins.json'
+}
+
 group = 'com.example.spacecraft'
-version = '1.0.18'
+version = '1.0.19'
 base.archivesName = 'spacecraft'
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
@@ -28,9 +43,11 @@ minecraft {
 
 dependencies {
     minecraft 'net.minecraftforge:forge:1.20.1-47.2.0'
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 }
 
 tasks.named('jar', Jar).configure {
+    manifest.attributes(['MixinConfigs': 'spacecraft.mixins.json'])
     finalizedBy 'reobfJar'
 }
 

@@ -423,6 +423,56 @@ public class PhysicsBoxEntity extends Entity {
         previousCollisionBoxes = next;
     }
 
+    /** Full, unshrunk support shapes for matching client and server rider positions. */
+    public boolean supportsRider(AABB feet, double tolerance) {
+        if (isRemoved()) return false;
+        for (AABB box : previousCollisionBoxes) {
+            if (feet.maxX > box.minX + 1e-6 && feet.minX < box.maxX - 1e-6
+                    && feet.maxZ > box.minZ + 1e-6 && feet.minZ < box.maxZ - 1e-6
+                    && Math.abs(feet.minY - box.maxY) <= tolerance) return true;
+        }
+        return false;
+    }
+
+    public Vec3 toLocalPosition(Vec3 world) {
+        double[] q = CollisionGeometry.quaternion(qx(), qy(), qz(), qw());
+        double[] p = CollisionGeometry.rotate(world.x - getX(), world.y - (getY() + 0.5), world.z - getZ(),
+            new double[]{-q[0], -q[1], -q[2], q[3]});
+        return new Vec3(p[0], p[1], p[2]);
+    }
+
+    public Vec3 fromLocalPosition(Vec3 local) {
+        double[] p = CollisionGeometry.rotate(local.x, local.y, local.z, CollisionGeometry.quaternion(qx(), qy(), qz(), qw()));
+        return new Vec3(getX() + p[0], getY() + 0.5 + p[1], getZ() + p[2]);
+    }
+
+    /** Accept only nearby standing riders; vanilla still validates blocks, speed and teleport state. */
+    public boolean handleRiderMovement(ServerPlayer player, Vec3 local, float yaw, float pitch) {
+        if (level().isClientSide || player.level() != level() || !player.isAlive() || player.isSpectator() || player.isPassenger()
+                || isRemoved() || !Double.isFinite(local.x) || !Double.isFinite(local.y) || !Double.isFinite(local.z)
+                || !Float.isFinite(yaw) || !Float.isFinite(pitch) || local.lengthSqr() > 36.0) return false;
+        Vec3 target = fromLocalPosition(local);
+        if (target.distanceToSqr(player.position()) > 2.25 || !supportsRider(player.getBoundingBox(), 1.0)) return false;
+        AABB destination = player.getBoundingBox().move(target.subtract(player.position()));
+        if (!supportsRider(destination, 0.15)) return false;
+        // Validate the whole short path, not only its end, before excluding this body's parts.
+        // This prevents the standing tolerance from bypassing raised parts or thin doors.
+        Vec3 displacement = target.subtract(player.position());
+        int samples = Math.max(1, (int) Math.ceil(displacement.length() / 0.05));
+        for (int i = 1; i <= samples; i++) {
+            AABB pathBox = player.getBoundingBox().move(displacement.scale((double) i / samples)).deflate(1.0e-5);
+            for (AABB part : previousCollisionBoxes) {
+                if (part.intersects(pathBox) && part.maxY > pathBox.minY + 0.15) return false;
+            }
+        }
+        suppressCollisionParts = true;
+        try {
+            player.connection.handleMovePlayer(new net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.PosRot(
+                target.x, target.y, target.z, yaw, pitch, true));
+        } finally { suppressCollisionParts = false; }
+        return true;
+    }
+
     @Override
     public boolean isPickable() { return !isRemoved(); }
 

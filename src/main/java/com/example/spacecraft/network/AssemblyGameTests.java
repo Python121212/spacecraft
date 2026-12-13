@@ -126,6 +126,54 @@ public class AssemblyGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 100)
+    public static void relativeRiderMovement(GameTestHelper h) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(2, 3, 2));
+        var box = Spacecraft.PHYSICS_BOX.get().create(level);
+        if (box == null) throw new AssertionError("Box creation failed");
+        box.moveTo(pos.getX()+0.5, pos.getY(), pos.getZ()+0.5, 0, 0);
+        box.configureAssembly(net.minecraft.core.Direction.EAST, pos, pos.east(), Blocks.STONE_SLAB.defaultBlockState());
+        level.addFreshEntity(box);
+        refreshCollision(box, false);
+        var player = FakePlayerFactory.get(level, new com.mojang.authlib.GameProfile(
+            java.util.UUID.fromString("86d9845a-5f25-4e4c-9c72-ad24303d8e12"), "RelativeRider"));
+        player.moveTo(pos.getX()+0.4, pos.getY()+0.5, pos.getZ()+0.5, 0, 0);
+        var local = box.toLocalPosition(player.position().add(0.2, 0, 0));
+        var oldConnection = player.connection;
+        class Receiver extends net.minecraft.server.network.ServerGamePacketListenerImpl {
+            net.minecraft.network.protocol.game.ServerboundMovePlayerPacket received;
+            boolean suppressed;
+            Receiver() { super(level.getServer(), new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND), player); }
+            @Override public void handleMovePlayer(net.minecraft.network.protocol.game.ServerboundMovePlayerPacket packet) {
+                received = packet;
+                suppressed = !box.getParts()[0].canBeCollidedWith();
+            }
+        }
+        var receiver = new Receiver();
+        player.connection = receiver;
+        try {
+            // The body moved between the client pose and server handling.
+            box.setPos(box.getX()+0.2, box.getY(), box.getZ());
+            refreshCollision(box, false);
+            if (!box.handleRiderMovement(player, local, 35, 10) || receiver.received == null || !receiver.suppressed)
+                throw new AssertionError("Relative movement not handed to vanilla validation");
+            if (Math.abs(receiver.received.getX(0) - (pos.getX()+0.8)) > 1e-5
+                    || Math.abs(receiver.received.getY(0) - (pos.getY()+0.5)) > 1e-5)
+                throw new AssertionError("Incorrect transformed rider position");
+            if (!box.getParts()[0].canBeCollidedWith()) throw new AssertionError("Collision suppression was not restored");
+            receiver.received = null;
+            if (box.handleRiderMovement(player, new net.minecraft.world.phys.Vec3(Double.NaN, 0, 0), 0, 0)
+                || box.handleRiderMovement(player, new net.minecraft.world.phys.Vec3(100, 0, 0), 0, 0)
+                || box.handleRiderMovement(player, local.add(0, 1, 0), 0, 0) || receiver.received != null)
+                throw new AssertionError("Invalid or airborne rider movement was accepted");
+            player.moveTo(pos.getX()+4, pos.getY()+0.5, pos.getZ()+0.5, 0, 0);
+            if (box.handleRiderMovement(player, local, 0, 0)) throw new AssertionError("Distant player accepted");
+        } finally { player.connection = oldConnection; box.discard(); }
+        System.out.println("SPACECRAFT_RELATIVE_RIDER_PASSED");
+        h.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
     public static void chestRoundTrip(GameTestHelper h) { chestRoundTrip(h, false); }
 
     @GameTest(template = "empty", timeoutTicks = 100)

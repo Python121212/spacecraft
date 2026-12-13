@@ -29,6 +29,7 @@ import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.entity.Entity;
 import org.slf4j.Logger;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
@@ -49,7 +50,7 @@ import java.util.function.Supplier;
 
 public final class AssemblerNetwork {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final String PROTOCOL = "5";
+    private static final String PROTOCOL = "6";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
         new ResourceLocation(Spacecraft.MOD_ID, "main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
 
@@ -60,6 +61,36 @@ public final class AssemblerNetwork {
             Optional.of(NetworkDirection.PLAY_TO_SERVER));
         CHANNEL.registerMessage(1, SetEntityLever.class, SetEntityLever::encode, SetEntityLever::decode, SetEntityLever::handle,
             Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(2, RiderMovement.class, RiderMovement::encode, RiderMovement::decode, RiderMovement::handle,
+            Optional.of(NetworkDirection.PLAY_TO_SERVER));
+    }
+
+    public static void sendRiderMovement(int id, UUID uuid, Vec3 local, float yaw, float pitch) {
+        CHANNEL.sendToServer(new RiderMovement(id, uuid, local.x, local.y, local.z, yaw, pitch));
+    }
+
+    private record RiderMovement(int id, UUID uuid, double x, double y, double z, float yaw, float pitch) {
+        void encode(FriendlyByteBuf b) {
+            b.writeVarInt(id); b.writeUUID(uuid); b.writeDouble(x); b.writeDouble(y); b.writeDouble(z); b.writeFloat(yaw); b.writeFloat(pitch);
+        }
+        static RiderMovement decode(FriendlyByteBuf b) {
+            return new RiderMovement(b.readVarInt(), b.readUUID(), b.readDouble(), b.readDouble(), b.readDouble(), b.readFloat(), b.readFloat());
+        }
+        static void handle(RiderMovement message, Supplier<NetworkEvent.Context> supplier) {
+            NetworkEvent.Context context = supplier.get();
+            context.enqueueWork(() -> {
+                ServerPlayer player = context.getSender();
+                if (player == null) return;
+                Entity found = player.serverLevel().getEntity(message.id);
+                boolean accepted = found instanceof PhysicsBoxEntity box && box.getUUID().equals(message.uuid)
+                    && box.handleRiderMovement(player, new Vec3(message.x, message.y, message.z), message.yaw, message.pitch);
+                if (!accepted && player.isAlive()) {
+                    // Restore authority on stale body IDs, dismount races or invalid/untrusted packets.
+                    player.connection.teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
+                }
+            });
+            context.setPacketHandled(true);
+        }
     }
 
     public static void sendEntityLever(int id, UUID uuid, boolean up) { CHANNEL.sendToServer(new SetEntityLever(id, uuid, up)); }

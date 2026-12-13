@@ -23,11 +23,12 @@ import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 public final class AssemblerNetwork {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final String PROTOCOL = "2";
+    private static final String PROTOCOL = "3";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
         new ResourceLocation(Spacecraft.MOD_ID, "main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
 
@@ -36,6 +37,29 @@ public final class AssemblerNetwork {
     public static void register() {
         CHANNEL.registerMessage(0, SetLever.class, SetLever::encode, SetLever::decode, SetLever::handle,
             Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(1, SetEntityLever.class, SetEntityLever::encode, SetEntityLever::decode, SetEntityLever::handle,
+            Optional.of(NetworkDirection.PLAY_TO_SERVER));
+    }
+
+    public static void sendEntityLever(int id, UUID uuid, boolean up) { CHANNEL.sendToServer(new SetEntityLever(id, uuid, up)); }
+
+    private record SetEntityLever(int id, UUID uuid, boolean up) {
+        void encode(FriendlyByteBuf buffer) { buffer.writeVarInt(id); buffer.writeUUID(uuid); buffer.writeBoolean(up); }
+        static SetEntityLever decode(FriendlyByteBuf buffer) { return new SetEntityLever(buffer.readVarInt(), buffer.readUUID(), buffer.readBoolean()); }
+        static void handle(SetEntityLever message, Supplier<NetworkEvent.Context> supplier) {
+            NetworkEvent.Context context = supplier.get();
+            context.enqueueWork(() -> {
+                ServerPlayer player = context.getSender();
+                if (player == null || !player.isAlive() || player.isSpectator() || message.up) return;
+                var entity = player.serverLevel().getEntity(message.id);
+                if (!(entity instanceof PhysicsBoxEntity box) || !box.isAlive() || !box.isAssembled()
+                    || !box.getUUID().equals(message.uuid) || player.distanceToSqr(box) > 64.0) return;
+                if (box.tryRecover(player)) {
+                    player.serverLevel().playSound(null, box.blockPosition(), SoundEvents.LEVER_CLICK, SoundSource.BLOCKS, 0.3F, 0.5F);
+                }
+            });
+            context.setPacketHandled(true);
+        }
     }
 
     public static void sendLever(BlockPos pos, boolean up) { CHANNEL.sendToServer(new SetLever(pos, up)); }

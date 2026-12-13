@@ -10,5 +10,6 @@
   "message.spacecraft.assembly_success": "物理化しました。石の部分を叩くと動きます。",
   "message.spacecraft.recovery_hint": "石の部分をスニークしながら操作すると回収します。",
   "message.spacecraft.recovery_blocked": "回収先が塞がっているか権限がありません。石の周囲を空けてください。",
-  "message.spacecraft.recovery_success": "石とアセンブラーを回収しました。"
+  "message.spacecraft.recovery_success": "石とアセンブラーを回収しました。",
+  "screen.spacecraft.assembler.disassemble": "下げるとブロックに戻します"
 }

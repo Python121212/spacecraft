@@ -3,6 +3,9 @@ package com.example.spacecraft.entity;
 import com.example.spacecraft.physics.RapierNative;
 import com.example.spacecraft.Spacecraft;
 import com.example.spacecraft.block.PhysicsAssemblerBlock;
+import com.example.spacecraft.client.AssemblerScreen;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.fml.DistExecutor;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -149,6 +152,7 @@ public class PhysicsBoxEntity extends Entity {
     @Override
     public void tick() {
         super.tick();
+        updateAssemblyBounds();
         if (level().isClientSide || physicsFaulted) return;
         try {
             initializePhysics();
@@ -167,6 +171,7 @@ public class PhysicsBoxEntity extends Entity {
             setPos(anchorX + pose[0], anchorY + pose[1] - 0.5, anchorZ + pose[2]);
             entityData.set(QX, (float) pose[3]); entityData.set(QY, (float) pose[4]);
             entityData.set(QZ, (float) pose[5]); entityData.set(QW, (float) pose[6]);
+            updateAssemblyBounds();
             if (getY() < level().getMinBuildHeight() - 16) {
                 if (isAssembled()) {
                     stopPhysics();
@@ -183,6 +188,15 @@ public class PhysicsBoxEntity extends Entity {
                 discard();
             }
         }
+    }
+
+    /** Include the moving assembler in the Minecraft selection bounds, on both sides. */
+    private void updateAssemblyBounds() {
+        if (!isAssembled()) return;
+        Direction direction = assemblerFacing();
+        double[] b = AssemblyBounds.rotated(direction.getStepX(), direction.getStepY(), direction.getStepZ(), qx(), qy(), qz(), qw());
+        double x = getX(), y = getY() + 0.5, z = getZ();
+        setBoundingBox(new AABB(x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]));
     }
 
     @Override
@@ -215,14 +229,15 @@ public class PhysicsBoxEntity extends Entity {
 
     @Override
     public InteractionResult interact(Player player, InteractionHand hand) {
-        if (!isAssembled() || hand != InteractionHand.MAIN_HAND) return InteractionResult.PASS;
-        if (level().isClientSide) return InteractionResult.SUCCESS;
-        if (!player.isShiftKeyDown()) {
-            player.displayClientMessage(Component.translatable("message.spacecraft.recovery_hint"), true);
-            return InteractionResult.CONSUME;
+        if (!isAssembled() || hand != InteractionHand.MAIN_HAND || player.isSpectator()) return InteractionResult.PASS;
+        if (player.isShiftKeyDown()) {
+            if (!level().isClientSide) tryRecover(player);
+            return InteractionResult.sidedSuccess(level().isClientSide);
         }
-        tryRecover(player);
-        return InteractionResult.CONSUME;
+        if (level().isClientSide) {
+            DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> AssemblerScreen.openEntity(this));
+        }
+        return InteractionResult.sidedSuccess(level().isClientSide);
     }
 
     /** Returns both original blocks only if two empty positions and player permissions are available. */

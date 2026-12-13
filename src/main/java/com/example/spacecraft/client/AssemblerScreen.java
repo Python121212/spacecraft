@@ -1,6 +1,8 @@
 package com.example.spacecraft.client;
 
 import com.example.spacecraft.Spacecraft;
+import com.example.spacecraft.entity.PhysicsBoxEntity;
+import java.util.UUID;
 import com.example.spacecraft.network.AssemblerNetwork;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -18,20 +20,43 @@ public final class AssemblerScreen extends Screen {
     private final boolean initialUp;
     private final ResourceKey<Level> dimension;
     private final LeverGesture gesture;
+    private final int entityId;
+    private final UUID entityUuid;
 
-    private AssemblerScreen(BlockPos pos, boolean up, ResourceKey<Level> dimension) {
+    private AssemblerScreen(BlockPos pos, boolean up, ResourceKey<Level> dimension, int entityId, UUID entityUuid) {
         super(Component.translatable("screen.spacecraft.assembler.title"));
         this.pos = pos.immutable();
         this.initialUp = up;
         this.dimension = dimension;
         this.gesture = new LeverGesture(up);
+        this.entityId = entityId;
+        this.entityUuid = entityUuid;
     }
 
     public static void open(BlockPos pos, boolean up) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level != null && minecraft.player != null) {
-            minecraft.setScreen(new AssemblerScreen(pos, up, minecraft.level.dimension()));
+            minecraft.setScreen(new AssemblerScreen(pos, up, minecraft.level.dimension(), -1, null));
         }
+    }
+
+    public static void openEntity(PhysicsBoxEntity entity) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level != null && minecraft.player != null && entity.isAssembled()) {
+            minecraft.setScreen(new AssemblerScreen(entity.blockPosition(), true, minecraft.level.dimension(), entity.getId(), entity.getUUID()));
+        }
+    }
+
+    private boolean validTarget() {
+        if (minecraft == null || minecraft.player == null || minecraft.level == null
+                || !minecraft.level.dimension().equals(dimension)) return false;
+        if (entityUuid != null) {
+            var entity = minecraft.level.getEntity(entityId);
+            return entity instanceof PhysicsBoxEntity box && box.isAssembled() && box.isAlive()
+                && entityUuid.equals(box.getUUID()) && minecraft.player.distanceToSqr(box) <= 64.0;
+        }
+        return minecraft.level.hasChunkAt(pos) && minecraft.level.getBlockState(pos).is(Spacecraft.PHYSICS_ASSEMBLER.get())
+            && minecraft.player.distanceToSqr(Vec3.atCenterOf(pos)) <= 64.0;
     }
 
     @Override
@@ -39,12 +64,7 @@ public final class AssemblerScreen extends Screen {
 
     @Override
     public void tick() {
-        if (minecraft == null || minecraft.player == null || minecraft.level == null
-                || !minecraft.level.dimension().equals(dimension) || !minecraft.level.hasChunkAt(pos)
-                || !minecraft.level.getBlockState(pos).is(Spacecraft.PHYSICS_ASSEMBLER.get())
-                || minecraft.player.distanceToSqr(Vec3.atCenterOf(pos)) > 64.0) {
-            onClose();
-        }
+        if (!validTarget()) onClose();
     }
 
     @Override
@@ -64,7 +84,7 @@ public final class AssemblerScreen extends Screen {
         graphics.fill(x + 19, knobY - 7, x + 47, knobY + 8, 0xff292e2d);
         graphics.fill(x + 21, knobY - 6, x + 45, knobY + 5, 0xffc3c8c2);
         graphics.drawCenteredString(font, Component.translatable("screen.spacecraft.assembler.drag"), x, y + 44, 0xffffff);
-        graphics.drawCenteredString(font, Component.translatable("screen.spacecraft.assembler.visual_only"), x, y + 60, 0xffd87c);
+        graphics.drawCenteredString(font, Component.translatable(entityUuid == null ? "screen.spacecraft.assembler.visual_only" : "screen.spacecraft.assembler.disassemble"), x, y + 60, 0xffd87c);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
@@ -116,11 +136,9 @@ public final class AssemblerScreen extends Screen {
     }
 
     private void applyAndClose() {
-        if (gesture.isUp() != initialUp && minecraft != null && minecraft.player != null && minecraft.level != null
-                && minecraft.level.dimension().equals(dimension) && minecraft.level.hasChunkAt(pos)
-                && minecraft.level.getBlockState(pos).is(Spacecraft.PHYSICS_ASSEMBLER.get())
-                && minecraft.player.distanceToSqr(Vec3.atCenterOf(pos)) <= 64.0) {
-            AssemblerNetwork.sendLever(pos, gesture.isUp());
+        if (gesture.isUp() != initialUp && validTarget()) {
+            if (entityUuid == null) AssemblerNetwork.sendLever(pos, gesture.isUp());
+            else AssemblerNetwork.sendEntityLever(entityId, entityUuid, gesture.isUp());
         }
         onClose();
     }

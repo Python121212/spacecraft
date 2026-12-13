@@ -10,5 +10,6 @@
   "message.spacecraft.assembly_success": "Assembled. Hit the stone part to move it.",
   "message.spacecraft.recovery_hint": "Sneak and interact with the stone to recover the blocks.",
   "message.spacecraft.recovery_blocked": "Recovery space is blocked or not permitted.",
-  "message.spacecraft.recovery_success": "Stone and assembler recovered."
+  "message.spacecraft.recovery_success": "Stone and assembler recovered.",
+  "screen.spacecraft.assembler.disassemble": "Lower to restore blocks"
 }

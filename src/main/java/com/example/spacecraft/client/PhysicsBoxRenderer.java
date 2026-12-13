@@ -32,7 +32,10 @@ public class PhysicsBoxRenderer extends EntityRenderer<PhysicsBoxEntity> {
     public void render(PhysicsBoxEntity entity, float yaw, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
         pose.pushPose();
         pose.translate(0, 0.5, 0);
-        pose.mulPose(new Quaternionf(entity.qx(), entity.qy(), entity.qz(), entity.qw()));
+        double[] previous = entity.previousRenderRotation();
+        Quaternionf rotation = new Quaternionf((float) previous[0], (float) previous[1], (float) previous[2], (float) previous[3]);
+        rotation.slerp(new Quaternionf(entity.qx(), entity.qy(), entity.qz(), entity.qw()), partialTick).normalize();
+        pose.mulPose(rotation);
         pose.translate(-0.5, -0.5, -0.5);
         if (ChestSnapshot.isChest(entity.carriedBlock())) {
             // A client-only empty preview renders the actual chest type and facing; contents remain server-side.
@@ -41,8 +44,27 @@ public class PhysicsBoxRenderer extends EntityRenderer<PhysicsBoxEntity> {
                 preview.setLevel(entity.level());
                 Minecraft.getInstance().getBlockEntityRenderDispatcher().renderItem(preview, pose, buffers, light, OverlayTexture.NO_OVERLAY);
             }
+            if (entity.hasDoubleChest()) {
+                var direction = entity.extraPartDirection();
+                var state = ChestSnapshot.partnerState(entity.carriedBlock());
+                var partner = ((EntityBlock) state.getBlock()).newBlockEntity(entity.blockPosition().relative(direction), state);
+                if (partner != null) {
+                    partner.setLevel(entity.level());
+                    pose.pushPose();
+                    pose.translate(direction.getStepX(), direction.getStepY(), direction.getStepZ());
+                    Minecraft.getInstance().getBlockEntityRenderDispatcher().renderItem(partner, pose, buffers, light, OverlayTexture.NO_OVERLAY);
+                    pose.popPose();
+                }
+            }
         } else {
             context.getBlockRenderDispatcher().renderSingleBlock(entity.carriedBlock(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
+            if (entity.hasExtraPart()) {
+                var direction = entity.extraPartDirection();
+                pose.pushPose();
+                pose.translate(direction.getStepX(), direction.getStepY(), direction.getStepZ());
+                context.getBlockRenderDispatcher().renderSingleBlock(entity.extraPartState(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
+                pose.popPose();
+            }
         }
         if (entity.isAssembled()) {
             var direction = entity.assemblerFacing();

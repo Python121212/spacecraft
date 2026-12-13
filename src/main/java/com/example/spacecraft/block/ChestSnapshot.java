@@ -17,23 +17,50 @@ public final class ChestSnapshot {
 
     public static boolean isChest(BlockState state) { return state.is(Blocks.CHEST) || state.is(Blocks.TRAPPED_CHEST); }
 
+    public static boolean isDouble(BlockState state) {
+        return isChest(state) && state.getValue(ChestBlock.TYPE) != ChestType.SINGLE;
+    }
+
+    public static BlockState partnerState(BlockState state) {
+        if (!isDouble(state)) throw new IllegalArgumentException("Not a double chest");
+        return state.setValue(ChestBlock.TYPE, state.getValue(ChestBlock.TYPE).getOpposite());
+    }
+
+    public static BlockPos partnerPos(BlockPos pos, BlockState state) {
+        return pos.relative(ChestBlock.getConnectedDirection(state));
+    }
+
+    private static boolean availableHalf(ServerLevel level, BlockPos pos, BlockState state) {
+        return level.hasChunkAt(pos) && level.getBlockState(pos).equals(state) && state.getFluidState().isEmpty()
+            && level.getBlockEntity(pos) instanceof ChestBlockEntity && ChestBlockEntity.getOpenCount(level, pos) == 0;
+    }
+
     public static boolean canTake(ServerLevel level, BlockPos pos, BlockState state) {
-        return isChest(state) && state.getValue(ChestBlock.TYPE) == ChestType.SINGLE
-            && state.getFluidState().isEmpty() && level.getBlockEntity(pos) instanceof ChestBlockEntity
-            && ChestBlockEntity.getOpenCount(level, pos) == 0;
+        if (!isChest(state) || !availableHalf(level, pos, state)) return false;
+        return !isDouble(state) || availableHalf(level, partnerPos(pos, state), partnerState(state));
     }
 
     public static boolean canPlace(ServerLevel level, BlockPos pos, BlockState state) {
-        if (!isChest(state) || state.getValue(ChestBlock.TYPE) != ChestType.SINGLE) return false;
-        // Do not silently merge or modify a neighboring chest on restore.
-        for (Direction direction : Direction.Plane.HORIZONTAL) {
-            if (level.getBlockState(pos.relative(direction)).is(state.getBlock())) return false;
+        if (!isChest(state)) return false;
+        BlockPos partner = isDouble(state) ? partnerPos(pos, state) : null;
+        // Never merge with a third chest or change another chest's state.
+        for (BlockPos half : partner == null ? new BlockPos[]{pos} : new BlockPos[]{pos, partner}) {
+            for (Direction direction : Direction.Plane.HORIZONTAL) {
+                BlockPos neighbor = half.relative(direction);
+                if (neighbor.equals(pos) || neighbor.equals(partner)) continue;
+                if (!level.hasChunkAt(neighbor) || level.getBlockState(neighbor).is(state.getBlock())) return false;
+            }
         }
         return true;
     }
 
     public static CompoundTag capture(ServerLevel level, BlockPos pos, BlockState state) {
-        if (!canTake(level, pos, state)) throw new IllegalStateException("Chest must be single and closed");
+        if (!canTake(level, pos, state)) throw new IllegalStateException("Chest must be closed and complete");
+        return captureHalf(level, pos, state);
+    }
+
+    public static CompoundTag captureHalf(ServerLevel level, BlockPos pos, BlockState state) {
+        if (!availableHalf(level, pos, state)) throw new IllegalStateException("Chest half is unavailable");
         BlockEntity be = level.getBlockEntity(pos);
         CompoundTag data = be.saveWithFullMetadata();
         if (!(BlockEntity.loadStatic(pos, state, data.copy()) instanceof ChestBlockEntity))

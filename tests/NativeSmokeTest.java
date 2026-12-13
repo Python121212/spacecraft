@@ -44,6 +44,12 @@ public class NativeSmokeTest {
             System.out.println("Compound box landing: " + Arrays.toString(compoundPose));
             if (compoundPose == null || compoundPose[1] < -1.65 || compoundPose[1] > -1.35)
                 throw new AssertionError("Attached collider did not land with stone");
+            try {
+                RapierNative.updateBodyShapes(compound, new double[] {});
+                throw new AssertionError("Empty body shape should be rejected");
+            } catch (IllegalStateException expected) { }
+            RapierNative.updateBodyShapes(compound, new double[] {-.5,-.5,-.5,.5,.5,.5});
+            compoundPose = RapierNative.stepBoxWorld(compound);
             double x = compoundPose[0];
             RapierNative.impulseBoxWorld(compound, 4, 0.65, 0, x, compoundPose[1] + 0.4, compoundPose[2]);
             for (int i = 0; i < 5; i++) compoundPose = RapierNative.stepBoxWorld(compound);

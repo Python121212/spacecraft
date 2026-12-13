@@ -14,10 +14,13 @@ public final class MovingChestInventory extends SimpleContainer {
     private final PhysicsBoxEntity owner;
     private boolean loading = true;
 
-    public MovingChestInventory(PhysicsBoxEntity owner, ChestBlockEntity source) {
-        super(27);
+    public MovingChestInventory(PhysicsBoxEntity owner, ChestBlockEntity source, ChestBlockEntity partner, boolean sourceFirst) {
+        super(partner == null ? 27 : 54);
         this.owner = owner;
-        for (int i = 0; i < getContainerSize(); i++) setItem(i, source.getItem(i).copy());
+        ChestBlockEntity first = partner == null || sourceFirst ? source : partner;
+        ChestBlockEntity second = partner == null ? null : sourceFirst ? partner : source;
+        for (int i = 0; i < 27; i++) setItem(i, first.getItem(i).copy());
+        if (second != null) for (int i = 0; i < 27; i++) setItem(i + 27, second.getItem(i).copy());
         loading = false;
     }
 
@@ -28,15 +31,19 @@ public final class MovingChestInventory extends SimpleContainer {
     }
 
     void writeSnapshot() {
-        CompoundTag data = owner.carriedBlockEntityData();
+        boolean sourceFirst = !owner.hasDoubleChest() || owner.carriedBlock().getValue(net.minecraft.world.level.block.ChestBlock.TYPE)
+            == net.minecraft.world.level.block.state.properties.ChestType.RIGHT;
+        writeHalf(owner.carriedBlockEntityData(), sourceFirst ? 0 : 27, false);
+        if (owner.hasDoubleChest()) writeHalf(owner.extraChestData(), sourceFirst ? 27 : 0, true);
+    }
+
+    private void writeHalf(CompoundTag data, int offset, boolean extra) {
         if (data == null) throw new IllegalStateException("Missing moving chest snapshot");
-        var items = NonNullList.withSize(getContainerSize(), ItemStack.EMPTY);
-        for (int i = 0; i < getContainerSize(); i++) items.set(i, getItem(i).copy());
-        data.remove("Items");
-        data.remove("LootTable");
-        data.remove("LootTableSeed");
+        var items = NonNullList.withSize(27, ItemStack.EMPTY);
+        for (int i = 0; i < 27; i++) items.set(i, getItem(i + offset).copy());
+        data.remove("Items"); data.remove("LootTable"); data.remove("LootTableSeed");
         ContainerHelper.saveAllItems(data, items);
-        owner.updateCarriedBlockEntityData(data);
+        if (extra) owner.updateExtraChestData(data); else owner.updateCarriedBlockEntityData(data);
     }
 
     @Override

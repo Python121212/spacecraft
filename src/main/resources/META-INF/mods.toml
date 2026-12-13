@@ -1,10 +1,10 @@
 modLoader="javafml"
 loaderVersion="[47,)"
-license="All Rights Reserved"
+license="Spacecraft: All Rights Reserved; Sable: PolyForm Shield 1.0.0; Sable Companion: MIT"
 
 [[mods]]
 modId="spacecraft"
-version="1.0.7"
+version="1.0.21"
 displayName="Spacecraft"
 description='''A Physics Assembler lever prototype and experimental Rapier box.'''
 

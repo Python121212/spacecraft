@@ -74,6 +74,7 @@ struct BoxWorld {
     bodies: RigidBodySet,
     colliders: ColliderSet,
     terrain: Vec<ColliderHandle>,
+    base: Vec<ColliderHandle>,
     impulses: ImpulseJointSet,
     joints: MultibodyJointSet,
     ccd: CCDSolver,
@@ -91,10 +92,11 @@ impl BoxWorld {
             terrain.push(colliders.insert(ColliderBuilder::cuboid(half.x, half.y, half.z).translation(center).build()));
         }
         let cube = bodies.insert(RigidBodyBuilder::dynamic().translation(vector![0.0, 0.0, 0.0]).build());
+        let mut base = Vec::new();
         for b in base_boxes.chunks_exact(6) {
             let center = vector![((b[0] + b[3]) * 0.5) as f32, ((b[1] + b[4]) * 0.5) as f32, ((b[2] + b[5]) * 0.5) as f32];
             let half = vector![((b[3] - b[0]) * 0.5) as f32, ((b[4] - b[1]) * 0.5) as f32, ((b[5] - b[2]) * 0.5) as f32];
-            colliders.insert_with_parent(ColliderBuilder::cuboid(half.x, half.y, half.z).translation(center).friction(0.7).build(), cube, &mut bodies);
+            base.push(colliders.insert_with_parent(ColliderBuilder::cuboid(half.x, half.y, half.z).translation(center).friction(0.7).build(), cube, &mut bodies));
         }
         // Both sets of shapes share a single rigid body and transform.
         for b in attached_boxes.chunks_exact(6) {
@@ -104,8 +106,21 @@ impl BoxWorld {
             colliders.insert_with_parent(collider, cube, &mut bodies);
         }
         Self { pipeline: PhysicsPipeline::new(), islands: IslandManager::new(), broad: BroadPhaseMultiSap::new(),
-            narrow: NarrowPhase::new(), bodies, colliders, terrain, impulses: ImpulseJointSet::new(),
+            narrow: NarrowPhase::new(), bodies, colliders, terrain, base, impulses: ImpulseJointSet::new(),
             joints: MultibodyJointSet::new(), ccd: CCDSolver::new(), cube }
+    }
+
+    fn set_base(&mut self, boxes: &[f64]) {
+        for handle in self.base.drain(..) {
+            self.colliders.remove(handle, &mut self.islands, &mut self.bodies, true);
+        }
+        for b in boxes.chunks_exact(6) {
+            let center = vector![((b[0] + b[3]) * 0.5) as f32, ((b[1] + b[4]) * 0.5) as f32, ((b[2] + b[5]) * 0.5) as f32];
+            let half = vector![((b[3] - b[0]) * 0.5) as f32, ((b[4] - b[1]) * 0.5) as f32, ((b[5] - b[2]) * 0.5) as f32];
+            self.base.push(self.colliders.insert_with_parent(
+                ColliderBuilder::cuboid(half.x, half.y, half.z).translation(center).friction(0.7).build(), self.cube, &mut self.bodies));
+        }
+        self.bodies[self.cube].wake_up(true);
     }
 
     fn set_terrain(&mut self, boxes: &[f64]) {
@@ -259,6 +274,24 @@ pub extern "system" fn Java_com_example_spacecraft_physics_RapierNative_updateBo
         Ok(Ok(())) => (),
         Ok(Err(message)) => { let _ = env.throw_new("java/lang/IllegalStateException", message); },
         Err(_) => { let _ = env.throw_new("java/lang/IllegalStateException", "Terrain update failed"); },
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_example_spacecraft_physics_RapierNative_updateBodyShapes(
+    mut env: JNIEnv, _class: JClass, id: jlong, data: JDoubleArray,
+) {
+    let run = catch_unwind(AssertUnwindSafe(|| -> Result<(), String> {
+        let boxes = read_terrain(&mut env, &data)?;
+        if boxes.is_empty() || boxes.iter().any(|v| v.abs() > 2.0) { return Err("Invalid body shape".into()); }
+        let mut registry = worlds().lock().map_err(|_| "Physics registry poisoned")?;
+        registry.get_mut(&id).ok_or("Physics world is closed")?.set_base(&boxes);
+        Ok(())
+    }));
+    match run {
+        Ok(Ok(())) => (),
+        Ok(Err(message)) => { let _ = env.throw_new("java/lang/IllegalStateException", message); },
+        Err(_) => { let _ = env.throw_new("java/lang/IllegalStateException", "Body update failed"); },
     }
 }
 

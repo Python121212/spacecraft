@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.example.spacecraft.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "spacecraft.refmap.json",
+  "client": ["LocalPlayerMovementMixin", "ClientPositionDiagnosticsMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

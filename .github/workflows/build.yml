@@ -128,6 +128,8 @@ jobs:
           java -cp gesture-test AssemblyBoundsTest
           javac -d gesture-test src/main/java/com/example/spacecraft/entity/AssemblyHitTest.java tests/AssemblyHitTestTest.java
           java -cp gesture-test AssemblyHitTestTest
+          javac -d gesture-test src/main/java/com/example/spacecraft/entity/CollisionGeometry.java tests/CollisionGeometryTest.java
+          java -cp gesture-test CollisionGeometryTest
       - uses: gradle/actions/setup-gradle@v4
       - name: Build reobfuscated mod
         shell: bash
@@ -159,16 +161,46 @@ jobs:
           PY
             exit 1
           }
+          grep -q 'SPACECRAFT_SABLE_OBB_MATH_PASSED' gametest.log
+          grep -q 'SPACECRAFT_SABLE_VOXEL_QUERY_PASSED' gametest.log
+          grep -q 'SPACECRAFT_SABLE_POSE_PASSED' gametest.log
+          grep -q 'SPACECRAFT_RIDER_COLLISION_PASSED' gametest.log
+          grep -q 'SPACECRAFT_WALK_CORRECTION_PASSED' gametest.log
+          grep -q 'SPACECRAFT_RELATIVE_RIDER_PASSED' gametest.log
+          grep -q 'SPACECRAFT_TIPPING_RIDER_PASSED' gametest.log
+          grep -q 'SPACECRAFT_TIPPING_VANILLA_VALIDATION_PASSED' gametest.log
           grep -q 'SPACECRAFT_MOVING_CHEST_MENU_PASSED' gametest.log
+          grep -q 'SPACECRAFT_MOVING_CRAFTING_PASSED' gametest.log
+          grep -q 'SPACECRAFT_MOVING_TRAPDOOR_PASSED' gametest.log
+          test "$(grep -c 'SPACECRAFT_MOVING_STORAGE_PASSED' gametest.log)" -ge 4
+          test "$(grep -c 'SPACECRAFT_FALLING_BLOCK_PASSED' gametest.log)" -ge 3
+          test "$(grep -c 'SPACECRAFT_MOVING_LIGHT_PASSED' gametest.log)" -ge 3
+          test "$(grep -c 'SPACECRAFT_MOVING_DOOR_PASSED' gametest.log)" -ge 2
+          test "$(grep -c 'SPACECRAFT_DOUBLE_CHEST_PASSED' gametest.log)" -ge 4
+          test "$(grep -c 'SPACECRAFT_MOVING_FURNACE_PASSED' gametest.log)" -ge 3
           grep -Eq 'All [1-9][0-9]* required tests passed' gametest.log
+      - name: Smoke test Forge client mixin
+        run: python3 scripts/client_smoke.py
+      - name: Exercise real integrated-client rider
+        run: python3 scripts/client_ride_integration.py
       - name: Check JAR contents
         run: |
           python3 - <<'PY'
           import json
           from zipfile import ZipFile
-          with ZipFile('build/libs/spacecraft-1.0.13.jar') as jar:
+          with ZipFile('build/libs/spacecraft-1.0.21.jar') as jar:
               names = set(jar.namelist())
               assert 'META-INF/mods.toml' in names
+              assert 'META-INF/licenses/spacecraft/SABLE-LICENSE.md' in names
+              assert 'META-INF/licenses/spacecraft/SABLE-COMPANION-LICENSE.txt' in names
+              assert 'com/example/spacecraft/sablebackport/math/Pose3d.class' in names
+              assert 'com/example/spacecraft/sablebackport/math/OrientedBoundingBox3d.class' in names
+              assert 'com/example/spacecraft/sablebackport/math/SableVoxelCollision.class' in names
+              assert 'spacecraft.mixins.json' in names
+              assert 'spacecraft.refmap.json' in names
+              assert 'com/example/spacecraft/mixin/LocalPlayerMovementMixin.class' in names
+              assert b'spacecraft.mixins.json' in jar.read('META-INF/MANIFEST.MF')
+              assert 'LocalPlayerMovementMixin' in jar.read('spacecraft.refmap.json').decode()
               assert json.loads(jar.read('pack.mcmeta'))['pack']['pack_format'] == 15
               assert 'com/example/spacecraft/Spacecraft.class' in names
               assert 'com/example/spacecraft/physics/RapierNative.class' in names
@@ -199,7 +231,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: spacecraft-forge-1.20.1
-          path: build/libs/spacecraft-1.0.13.jar
+          path: build/libs/spacecraft-1.0.21.jar
           if-no-files-found: error
 
   release:
@@ -222,9 +254,37 @@ jobs:
           set -euo pipefail
           tag="build-${COMMIT:0:12}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/spacecraft-1.0.13.jar --clobber
+            gh release upload "$tag" dist/spacecraft-1.0.21.jar --clobber
           else
-            gh release create "$tag" dist/spacecraft-1.0.13.jar \
+            gh release create "$tag" dist/spacecraft-1.0.21.jar \
               --target "$COMMIT" --title "Forge 1.20.1 prototype ($tag)" \
-              --notes "物理化中の単体チェストを開いて操作できる試作。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
+              --notes "樽・ホッパー等のインベントリ、作業台、トラップドア、砂・砂利を追加する試作。全ブロック・自動搬送には未対応です。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
+          fi
+
+  preview-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: spacecraft-forge-1.20.1
+          path: dist
+      - name: Publish explicitly requested preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="preview-${COMMIT:0:12}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/spacecraft-1.0.21.jar --clobber
+          else
+            gh release create "$tag" dist/spacecraft-1.0.21.jar \
+              --target "$COMMIT" --prerelease --title "Forge 1.20.1 experimental preview ($tag)" \
+              --notes "Sable移植途中の試作版です。Sableの全機能は未対応、回転中のがくつき未解消、Android実機未検証です。バックアップ済みのテストワールドでお試しください。コミット: $COMMIT"
           fi

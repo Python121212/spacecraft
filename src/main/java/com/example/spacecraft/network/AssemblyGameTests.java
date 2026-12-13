@@ -29,6 +29,42 @@ public class AssemblyGameTests {
     public static void trappedChestRoundTrip(GameTestHelper h) { chestRoundTrip(h, true); }
 
     @GameTest(template = "empty", timeoutTicks = 100)
+    public static void movingCraftingTable(GameTestHelper h) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(2, 2, 2));
+        level.setBlock(pos.below(), Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(pos, Blocks.CRAFTING_TABLE.defaultBlockState(), 3);
+        level.setBlock(pos.above(), Spacecraft.PHYSICS_ASSEMBLER.get().defaultBlockState(), 3);
+        var player = FakePlayerFactory.get(level, new com.mojang.authlib.GameProfile(
+            java.util.UUID.fromString("2d622f29-6c3f-46a4-8aaa-9ab24ed66137"), "CraftingViewer"));
+        player.moveTo(pos.getX() + 4, pos.getY(), pos.getZ() + 4, 0, 0);
+        AssemblerNetwork.assemble(player, pos.above(), level.getBlockState(pos.above()));
+        var entities = level.getEntitiesOfClass(PhysicsBoxEntity.class, new AABB(pos).inflate(2));
+        if (entities.size() != 1 || !level.getBlockState(pos).isAir()) throw new AssertionError("Crafting table not assembled");
+        var box = entities.get(0);
+        player.moveTo(pos.getX() + 0.5, pos.getY() - 1, pos.getZ() + 4.0, 180, 0);
+        box.interact(player, net.minecraft.world.InteractionHand.MAIN_HAND);
+        if (!(player.containerMenu instanceof com.example.spacecraft.entity.MovingCraftingMenu menu)) throw new AssertionError("Moving crafting menu missing");
+        menu.getSlot(1).set(new ItemStack(Items.OAK_LOG));
+        if (!menu.getSlot(0).getItem().is(Items.OAK_PLANKS) || menu.getSlot(0).getItem().getCount() != 4)
+            throw new AssertionError("Crafting recipe was not evaluated");
+        var result = menu.getSlot(0).safeTake(4, 64, player);
+        if (!result.is(Items.OAK_PLANKS) || result.getCount() != 4 || !menu.getSlot(1).getItem().isEmpty())
+            throw new AssertionError("Crafting result or ingredients incorrect");
+        menu.getSlot(2).set(new ItemStack(Items.DIAMOND, 3));
+        player.closeContainer();
+        int diamonds = 0;
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            var stack = player.getInventory().getItem(i);
+            if (stack.is(Items.DIAMOND)) diamonds += stack.getCount();
+        }
+        if (diamonds != 3) throw new AssertionError("Uncrafted items not returned on close");
+        if (!box.tryRecover(player) || !level.getBlockState(pos).is(Blocks.CRAFTING_TABLE)) throw new AssertionError("Crafting table not recovered");
+        System.out.println("SPACECRAFT_MOVING_CRAFTING_PASSED");
+        h.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
     public static void movingBarrel(GameTestHelper h) { movingStorage(h, Blocks.BARREL, 27); }
     @GameTest(template = "empty", timeoutTicks = 100)
     public static void movingDispenser(GameTestHelper h) { movingStorage(h, Blocks.DISPENSER, 9); }

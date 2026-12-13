@@ -219,7 +219,8 @@ public final class AssemblerNetwork {
             || !state.canSurvive(level, pos) || (state.getCollisionShape(level, pos).isEmpty()
                 && (!(type == TorchBlock.class || type == WallTorchBlock.class || type == LanternBlock.class)
                     || state.getShape(level, pos).isEmpty()))) return false;
-        if (singleChest || FurnaceSnapshot.canTake(level, pos, state) || StorageSnapshot.canTake(level, pos, state) || DoorSnapshot.canTake(level, pos, state)) return true;
+        if (singleChest || state.is(Blocks.CRAFTING_TABLE) || FurnaceSnapshot.canTake(level, pos, state)
+                || StorageSnapshot.canTake(level, pos, state) || DoorSnapshot.canTake(level, pos, state)) return true;
         return knownType && !state.hasBlockEntity() && level.getBlockEntity(pos) == null
             && state.getRenderShape() == RenderShape.MODEL;
     }

@@ -358,6 +358,10 @@ public class PhysicsBoxEntity extends Entity {
             if (!level().isClientSide && player instanceof ServerPlayer serverPlayer) openCarriedChest(serverPlayer);
             return InteractionResult.sidedSuccess(level().isClientSide);
         }
+        if (carriedBlock().is(Blocks.CRAFTING_TABLE) && isAimingAtPart(player, false)) {
+            if (!level().isClientSide && player instanceof ServerPlayer serverPlayer) openCarriedCraftingTable(serverPlayer);
+            return InteractionResult.sidedSuccess(level().isClientSide);
+        }
         if (StorageSnapshot.isStorage(carriedBlock()) && isAimingAtPart(player, false)) {
             if (!level().isClientSide && player instanceof ServerPlayer serverPlayer) openCarriedStorage(serverPlayer);
             return InteractionResult.sidedSuccess(level().isClientSide);
@@ -424,6 +428,16 @@ public class PhysicsBoxEntity extends Entity {
             LOGGER.error("Could not open moving furnace", error);
             return false;
         }
+    }
+
+    public boolean openCarriedCraftingTable(ServerPlayer player) {
+        if (!(level() instanceof ServerLevel server) || !isAssembled() || isRemoved() || !carriedBlock().is(Blocks.CRAFTING_TABLE)
+            || player.level() != server || !player.isAlive() || player.isSpectator() || player.distanceToSqr(this) > 64
+            || !server.mayInteract(player, blockPosition())) return false;
+        return player.openMenu(new SimpleMenuProvider((id, inv, p) -> {
+            MovingCraftingMenu menu = new MovingCraftingMenu(id, inv, this);
+            return menu.stillValid(p) ? menu : null;
+        }, Component.translatable("container.crafting"))).isPresent();
     }
 
     /** Open a detached vanilla storage inventory. Automation is intentionally not simulated. */
@@ -505,7 +519,8 @@ public class PhysicsBoxEntity extends Entity {
         if (movingFurnace != null) movingFurnace.setChanged();
         if (movingStorage != null) movingStorage.writeSnapshot();
         for (ServerPlayer player : server.players()) {
-            if (player.containerMenu.slots.stream().anyMatch(slot -> (movingChest != null && slot.container == movingChest)
+            if (player.containerMenu instanceof MovingCraftingMenu menu && menu.belongsTo(this)
+                    || player.containerMenu.slots.stream().anyMatch(slot -> (movingChest != null && slot.container == movingChest)
                     || (movingFurnace != null && slot.container == movingFurnace)
                     || (movingStorage != null && slot.container == movingStorage))) player.closeContainer();
         }

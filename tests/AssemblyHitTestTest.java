@@ -19,6 +19,11 @@ public class AssemblyHitTestTest {
             check(AssemblyHitTest.hitsAssembler(point(x,y,z,-3), point(x,y,z,3), assembler,0,0,0,1), false, "stone occludes assembler");
             check(AssemblyHitTest.hitsAssembler(point(x,y,z,-3), point(x,y,z,-1), assembler,0,0,0,1), false, "ray ends before both");
         }
+        double[] base = box(0,0,0);
+        double[] attached = box(1,0,0);
+        check(AssemblyHitTest.hitsBase(new double[]{-3,0,0},new double[]{3,0,0},base,attached,0,0,0,1), true, "base hit first");
+        check(AssemblyHitTest.hitsBase(new double[]{3,0,0},new double[]{-3,0,0},base,attached,0,0,0,1), false, "assembler occludes base");
+        check(AssemblyHitTest.hitsBase(new double[]{3,3,0},new double[]{-3,3,0},base,attached,0,0,0,1), false, "miss has no base hit");
         double[] shape = box(1,0,0);
         double h = Math.sqrt(.5);
         check(AssemblyHitTest.hitsAssembler(new double[]{0,3,0},new double[]{0,-3,0},shape,0,0,h,h), true, "rotated assembler first");

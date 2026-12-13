@@ -51,6 +51,11 @@ public class AssemblyGameTests {
         if (!level.getEntitiesOfClass(ItemEntity.class, new AABB(chestPos).inflate(2)).isEmpty())
             throw new AssertionError("Chest dropped items during assembly");
         PhysicsBoxEntity original = entities.get(0);
+        if (!original.openCarriedChest(player)) throw new AssertionError("Moving chest did not open");
+        if (!(player.containerMenu instanceof net.minecraft.world.inventory.ChestMenu)) throw new AssertionError("Wrong menu");
+        player.containerMenu.getSlot(0).set(new ItemStack(Items.GOLD_INGOT, 11));
+        player.containerMenu.getSlot(1).set(new ItemStack(Items.NETHER_STAR, 2));
+        player.closeContainer();
         CompoundTag saved = original.saveWithoutId(new CompoundTag());
         original.discard();
         PhysicsBoxEntity reloaded = Spacecraft.PHYSICS_BOX.get().create(level);
@@ -66,12 +71,13 @@ public class AssemblyGameTests {
             throw new AssertionError("Chest type changed during round trip");
         var restored = level.getBlockEntity(chestPos);
         if (!(restored instanceof ChestBlockEntity c)) throw new AssertionError("Chest block entity missing");
-        if (!c.getItem(0).is(Items.DIAMOND) || c.getItem(0).getCount() != 17
+        if (!c.getItem(0).is(Items.GOLD_INGOT) || c.getItem(0).getCount() != 11
+            || !c.getItem(1).is(Items.NETHER_STAR) || c.getItem(1).getCount() != 2
             || !c.getItem(13).is(Items.APPLE) || c.getItem(13).getCount() != 6)
             throw new AssertionError("Chest contents changed during round trip");
         if (!level.getEntitiesOfClass(ItemEntity.class, new AABB(chestPos).inflate(2)).isEmpty())
             throw new AssertionError("Recovery dropped or duplicated items");
-        System.out.println("SPACECRAFT_CHEST_ROUND_TRIP_PASSED");
+        System.out.println("SPACECRAFT_MOVING_CHEST_MENU_PASSED");
         h.succeed();
     }
 }

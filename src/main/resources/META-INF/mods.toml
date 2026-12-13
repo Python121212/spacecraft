@@ -4,7 +4,7 @@ license="All Rights Reserved"
 
 [[mods]]
 modId="spacecraft"
-version="1.0.19"
+version="1.0.20"
 displayName="Spacecraft"
 description='''A Physics Assembler lever prototype and experimental Rapier box.'''
 

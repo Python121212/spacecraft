@@ -50,7 +50,7 @@ import java.util.function.Supplier;
 
 public final class AssemblerNetwork {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final String PROTOCOL = "6";
+    private static final String PROTOCOL = "7";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
         new ResourceLocation(Spacecraft.MOD_ID, "main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
 
@@ -65,16 +65,16 @@ public final class AssemblerNetwork {
             Optional.of(NetworkDirection.PLAY_TO_SERVER));
     }
 
-    public static void sendRiderMovement(int id, UUID uuid, Vec3 local, float yaw, float pitch) {
-        CHANNEL.sendToServer(new RiderMovement(id, uuid, local.x, local.y, local.z, yaw, pitch));
+    public static void sendRiderMovement(int id, UUID uuid, Vec3 local, int support, double offset, float yaw, float pitch) {
+        CHANNEL.sendToServer(new RiderMovement(id, uuid, local.x, local.y, local.z, support, offset, yaw, pitch));
     }
 
-    private record RiderMovement(int id, UUID uuid, double x, double y, double z, float yaw, float pitch) {
+    private record RiderMovement(int id, UUID uuid, double x, double y, double z, int support, double offset, float yaw, float pitch) {
         void encode(FriendlyByteBuf b) {
-            b.writeVarInt(id); b.writeUUID(uuid); b.writeDouble(x); b.writeDouble(y); b.writeDouble(z); b.writeFloat(yaw); b.writeFloat(pitch);
+            b.writeVarInt(id); b.writeUUID(uuid); b.writeDouble(x); b.writeDouble(y); b.writeDouble(z); b.writeVarInt(support); b.writeDouble(offset); b.writeFloat(yaw); b.writeFloat(pitch);
         }
         static RiderMovement decode(FriendlyByteBuf b) {
-            return new RiderMovement(b.readVarInt(), b.readUUID(), b.readDouble(), b.readDouble(), b.readDouble(), b.readFloat(), b.readFloat());
+            return new RiderMovement(b.readVarInt(), b.readUUID(), b.readDouble(), b.readDouble(), b.readDouble(), b.readVarInt(), b.readDouble(), b.readFloat(), b.readFloat());
         }
         static void handle(RiderMovement message, Supplier<NetworkEvent.Context> supplier) {
             NetworkEvent.Context context = supplier.get();
@@ -83,7 +83,7 @@ public final class AssemblerNetwork {
                 if (player == null) return;
                 Entity found = player.serverLevel().getEntity(message.id);
                 boolean accepted = found instanceof PhysicsBoxEntity box && box.getUUID().equals(message.uuid)
-                    && box.handleRiderMovement(player, new Vec3(message.x, message.y, message.z), message.yaw, message.pitch);
+                    && box.handleRiderMovement(player, new Vec3(message.x, message.y, message.z), message.support, message.offset, message.yaw, message.pitch);
                 if (!accepted && player.isAlive()) {
                     // Restore authority on stale body IDs, dismount races or invalid/untrusted packets.
                     player.connection.teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());

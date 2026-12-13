@@ -155,21 +155,90 @@ public class AssemblyGameTests {
             // The body moved between the client pose and server handling.
             box.setPos(box.getX()+0.2, box.getY(), box.getZ());
             refreshCollision(box, false);
-            if (!box.handleRiderMovement(player, local, 35, 10) || receiver.received == null || !receiver.suppressed)
+            if (!box.handleRiderMovement(player, local, 0, 0, 35, 10) || receiver.received == null || !receiver.suppressed)
                 throw new AssertionError("Relative movement not handed to vanilla validation");
             if (Math.abs(receiver.received.getX(0) - (pos.getX()+0.8)) > 1e-5
                     || Math.abs(receiver.received.getY(0) - (pos.getY()+0.5)) > 1e-5)
                 throw new AssertionError("Incorrect transformed rider position");
             if (!box.getParts()[0].canBeCollidedWith()) throw new AssertionError("Collision suppression was not restored");
             receiver.received = null;
-            if (box.handleRiderMovement(player, new net.minecraft.world.phys.Vec3(Double.NaN, 0, 0), 0, 0)
-                || box.handleRiderMovement(player, new net.minecraft.world.phys.Vec3(100, 0, 0), 0, 0)
-                || box.handleRiderMovement(player, local.add(0, 1, 0), 0, 0) || receiver.received != null)
+            if (box.handleRiderMovement(player, new net.minecraft.world.phys.Vec3(Double.NaN, 0, 0), 0, 0, 0, 0)
+                || box.handleRiderMovement(player, new net.minecraft.world.phys.Vec3(100, 0, 0), 0, 0, 0, 0)
+                || box.handleRiderMovement(player, local.add(0, 1, 0), 0, 0, 0, 0) || receiver.received != null)
                 throw new AssertionError("Invalid or airborne rider movement was accepted");
             player.moveTo(pos.getX()+4, pos.getY()+0.5, pos.getZ()+0.5, 0, 0);
-            if (box.handleRiderMovement(player, local, 0, 0)) throw new AssertionError("Distant player accepted");
+            if (box.handleRiderMovement(player, local, 0, 0, 0, 0)) throw new AssertionError("Distant player accepted");
         } finally { player.connection = oldConnection; box.discard(); }
         System.out.println("SPACECRAFT_RELATIVE_RIDER_PASSED");
+        h.succeed();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void setRoll(PhysicsBoxEntity box, double degrees) {
+        try {
+            var z = PhysicsBoxEntity.class.getDeclaredField("QZ");
+            var w = PhysicsBoxEntity.class.getDeclaredField("QW");
+            z.setAccessible(true); w.setAccessible(true);
+            box.getEntityData().set((net.minecraft.network.syncher.EntityDataAccessor<Float>) z.get(null), (float) Math.sin(Math.toRadians(degrees) / 2));
+            box.getEntityData().set((net.minecraft.network.syncher.EntityDataAccessor<Float>) w.get(null), (float) Math.cos(Math.toRadians(degrees) / 2));
+        } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void riderOnTippingBlock(GameTestHelper h) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(2, 3, 2));
+        var box = Spacecraft.PHYSICS_BOX.get().create(level);
+        if (box == null) throw new AssertionError("Box creation failed");
+        box.moveTo(pos.getX()+0.5, pos.getY(), pos.getZ()+0.5, 0, 0);
+        level.addFreshEntity(box);
+        refreshCollision(box, false);
+        var player = FakePlayerFactory.get(level, new com.mojang.authlib.GameProfile(
+            java.util.UUID.fromString("79925595-823b-4d0e-a506-92da89a0f1f4"), "TippingRider"));
+        player.moveTo(pos.getX()+0.5, pos.getY()+1.0, pos.getZ()+0.5, 0, 0);
+        var oldConnection = player.connection;
+        class Receiver extends net.minecraft.server.network.ServerGamePacketListenerImpl {
+            net.minecraft.network.protocol.game.ServerboundMovePlayerPacket received;
+            Receiver(net.minecraft.server.level.ServerPlayer target) { super(level.getServer(), new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND), target); }
+            @Override public void handleMovePlayer(net.minecraft.network.protocol.game.ServerboundMovePlayerPacket packet) {
+                received = packet;
+                player.setPos(packet.getX(player.getX()), packet.getY(player.getY()), packet.getZ(player.getZ()));
+            }
+        }
+        var receiver = new Receiver(player);
+        player.connection = receiver;
+        try {
+            var oldLocal = box.toLocalPosition(player.position());
+            int support = box.riderSupportIndex(player.getBoundingBox(), 0.08);
+            if (support != 0) throw new AssertionError("Initial support missing");
+            setRoll(box, 45);
+            if (box.toLocalPosition(player.position()).distanceToSqr(oldLocal) > 1e-10)
+                throw new AssertionError("Incoming rotation changed collision snapshot too early");
+            refreshCollision(box, false);
+            // Demonstrate the old failure: a rigidly rotated point misses the enclosing AABB top.
+            var raw = box.fromLocalPosition(oldLocal);
+            if (Math.abs(raw.y - box.riderSupportHeight(support)) < 0.15)
+                throw new AssertionError("Test did not reproduce the rotated-surface discrepancy");
+            if (!box.handleRiderMovement(player, oldLocal, support, 0, 0, 0) || receiver.received == null)
+                throw new AssertionError("Rider rejected while block tips to 45 degrees");
+            if (Math.abs(player.getY() - box.riderSupportHeight(support)) > 1e-5)
+                throw new AssertionError("Rider not aligned with rotating AABB top");
+            var nextLocal = box.toLocalPosition(player.position());
+            setRoll(box, 90);
+            refreshCollision(box, false);
+            receiver.received = null;
+            if (!box.handleRiderMovement(player, nextLocal, support, 0, 0, 0) || receiver.received == null)
+                throw new AssertionError("Rider rejected as block finishes tipping");
+            if (Math.abs(player.getY() - box.riderSupportHeight(support)) > 1e-5)
+                throw new AssertionError("Rider not aligned after tipping");
+            receiver.received = null;
+            if (box.handleRiderMovement(player, nextLocal, -1, 0, 0, 0)
+                    || box.handleRiderMovement(player, nextLocal, 999, 0, 0, 0)
+                    || box.handleRiderMovement(player, nextLocal, support, Double.NaN, 0, 0)
+                    || box.handleRiderMovement(player, nextLocal, support, 0.5, 0, 0)
+                    || receiver.received != null) throw new AssertionError("Invalid support data accepted");
+        } finally { player.connection = oldConnection; box.discard(); }
+        System.out.println("SPACECRAFT_TIPPING_RIDER_PASSED");
         h.succeed();
     }
 

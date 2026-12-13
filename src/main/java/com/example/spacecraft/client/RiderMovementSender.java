@@ -11,15 +11,18 @@ public final class RiderMovementSender {
         if (!player.isAlive() || player.isSpectator() || player.isPassenger() || !player.onGround()) return false;
         var candidates = player.level().getEntitiesOfClass(PhysicsBoxEntity.class, player.getBoundingBox().inflate(2.5));
         PhysicsBoxEntity chosen = null;
+        int support = -1;
         double best = Double.POSITIVE_INFINITY;
         for (var box : candidates) {
-            if (!box.supportsRider(player.getBoundingBox(), 0.08)) continue;
+            int index = box.riderSupportIndex(player.getBoundingBox(), 0.08);
+            if (index < 0) continue;
             double distance = player.distanceToSqr(box);
-            if (distance < best) { chosen = box; best = distance; }
+            if (distance < best) { chosen = box; support = index; best = distance; }
         }
         if (chosen == null) return false;
         var local = chosen.toLocalPosition(player.position());
-        AssemblerNetwork.sendRiderMovement(chosen.getId(), chosen.getUUID(), local, player.getYRot(), player.getXRot());
+        double offset = player.getBoundingBox().minY - chosen.riderSupportHeight(support);
+        AssemblerNetwork.sendRiderMovement(chosen.getId(), chosen.getUUID(), local, support, offset, player.getYRot(), player.getXRot());
         return true;
     }
 }

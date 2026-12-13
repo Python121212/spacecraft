@@ -424,45 +424,68 @@ public class PhysicsBoxEntity extends Entity {
     }
 
     /** Full, unshrunk support shapes for matching client and server rider positions. */
-    public boolean supportsRider(AABB feet, double tolerance) {
-        if (isRemoved()) return false;
-        for (AABB box : previousCollisionBoxes) {
+    public int riderSupportIndex(AABB feet, double tolerance) {
+        if (isRemoved()) return -1;
+        int best = -1;
+        double bestDistance = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < previousCollisionBoxes.length; i++) {
+            AABB box = previousCollisionBoxes[i];
+            double distance = Math.abs(feet.minY - box.maxY);
             if (feet.maxX > box.minX + 1e-6 && feet.minX < box.maxX - 1e-6
                     && feet.maxZ > box.minZ + 1e-6 && feet.minZ < box.maxZ - 1e-6
-                    && Math.abs(feet.minY - box.maxY) <= tolerance) return true;
+                    && distance <= tolerance && distance < bestDistance) { best = i; bestDistance = distance; }
         }
-        return false;
+        return best;
     }
+    public boolean supportsRider(AABB feet, double tolerance) { return riderSupportIndex(feet, tolerance) >= 0; }
+    public double riderSupportHeight(int index) { return previousCollisionBoxes[index].maxY; }
 
+    /** Use the exact pose that produced the collision boxes, not a newer incoming rotation packet. */
     public Vec3 toLocalPosition(Vec3 world) {
-        double[] q = CollisionGeometry.quaternion(qx(), qy(), qz(), qw());
-        double[] p = CollisionGeometry.rotate(world.x - getX(), world.y - (getY() + 0.5), world.z - getZ(),
+        double[] q = previousCollisionRotation;
+        double[] c = previousCollisionCenter;
+        if (q == null || c == null) return Vec3.ZERO;
+        double[] p = CollisionGeometry.rotate(world.x - c[0], world.y - c[1], world.z - c[2],
             new double[]{-q[0], -q[1], -q[2], q[3]});
         return new Vec3(p[0], p[1], p[2]);
     }
 
     public Vec3 fromLocalPosition(Vec3 local) {
-        double[] p = CollisionGeometry.rotate(local.x, local.y, local.z, CollisionGeometry.quaternion(qx(), qy(), qz(), qw()));
-        return new Vec3(getX() + p[0], getY() + 0.5 + p[1], getZ() + p[2]);
+        double[] q = previousCollisionRotation;
+        double[] c = previousCollisionCenter;
+        if (q == null || c == null) return Vec3.ZERO;
+        double[] p = CollisionGeometry.rotate(local.x, local.y, local.z, q);
+        return new Vec3(c[0] + p[0], c[1] + p[1], c[2] + p[2]);
     }
 
     /** Accept only nearby standing riders; vanilla still validates blocks, speed and teleport state. */
-    public boolean handleRiderMovement(ServerPlayer player, Vec3 local, float yaw, float pitch) {
+    public boolean handleRiderMovement(ServerPlayer player, Vec3 local, int supportIndex, double heightOffset, float yaw, float pitch) {
         if (level().isClientSide || player.level() != level() || !player.isAlive() || player.isSpectator() || player.isPassenger()
-                || isRemoved() || !Double.isFinite(local.x) || !Double.isFinite(local.y) || !Double.isFinite(local.z)
+                || isRemoved() || previousCollisionCenter == null || supportIndex < 0 || supportIndex >= previousCollisionBoxes.length
+                || !Double.isFinite(local.x) || !Double.isFinite(local.y) || !Double.isFinite(local.z)
+                || !Double.isFinite(heightOffset) || Math.abs(heightOffset) > 0.08
                 || !Float.isFinite(yaw) || !Float.isFinite(pitch) || local.lengthSqr() > 36.0) return false;
-        Vec3 target = fromLocalPosition(local);
+        AABB support = previousCollisionBoxes[supportIndex];
+        Vec3 rotated = fromLocalPosition(local);
+        // Our collision surfaces are world-aligned AABBs. Rotating the client's foot point alone
+        // does not land on the server's new AABB top when the body tips. Preserve the measured
+        // offset from that top while applying rotation to the horizontal coordinates.
+        if (Math.abs(rotated.y - support.maxY) > 0.75) return false;
+        Vec3 target = new Vec3(rotated.x, support.maxY + heightOffset, rotated.z);
         if (target.distanceToSqr(player.position()) > 2.25 || !supportsRider(player.getBoundingBox(), 1.0)) return false;
         AABB destination = player.getBoundingBox().move(target.subtract(player.position()));
-        if (!supportsRider(destination, 0.15)) return false;
-        // Validate the whole short path, not only its end, before excluding this body's parts.
-        // This prevents the standing tolerance from bypassing raised parts or thin doors.
+        if (destination.maxX <= support.minX + 1e-6 || destination.minX >= support.maxX - 1e-6
+                || destination.maxZ <= support.minZ + 1e-6 || destination.minZ >= support.maxZ - 1e-6) return false;
+        // Validate the whole short path before excluding this body's parts. When the support has
+        // rotated upwards since the last packet the player can start inside its new AABB: ignore
+        // only that support and other surfaces no higher than its top, not protruding obstacles.
         Vec3 displacement = target.subtract(player.position());
         int samples = Math.max(1, (int) Math.ceil(displacement.length() / 0.05));
         for (int i = 1; i <= samples; i++) {
             AABB pathBox = player.getBoundingBox().move(displacement.scale((double) i / samples)).deflate(1.0e-5);
-            for (AABB part : previousCollisionBoxes) {
-                if (part.intersects(pathBox) && part.maxY > pathBox.minY + 0.15) return false;
+            for (int j = 0; j < previousCollisionBoxes.length; j++) {
+                AABB part = previousCollisionBoxes[j];
+                if (j != supportIndex && part.maxY > support.maxY + 0.15 && part.intersects(pathBox)) return false;
             }
         }
         suppressCollisionParts = true;

@@ -2,11 +2,16 @@ package com.example.spacecraft.network;
 
 import com.example.spacecraft.Spacecraft;
 import com.example.spacecraft.block.PhysicsAssemblerBlock;
+import com.example.spacecraft.block.AssemblyBlockPolicy;
 import com.example.spacecraft.entity.PhysicsBoxEntity;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.RotatedPillarBlock;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.phys.AABB;
 import org.slf4j.Logger;
 import net.minecraft.core.BlockPos;
@@ -28,7 +33,7 @@ import java.util.function.Supplier;
 
 public final class AssemblerNetwork {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final String PROTOCOL = "3";
+    private static final String PROTOCOL = "4";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
         new ResourceLocation(Spacecraft.MOD_ID, "main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
 
@@ -93,29 +98,32 @@ public final class AssemblerNetwork {
         var level = player.serverLevel();
         Direction facing = assemblerState.getValue(PhysicsAssemblerBlock.FACING);
         BlockPos target = pos.relative(facing.getOpposite());
-        if (!level.hasChunkAt(target) || !level.mayInteract(player, target)
-                || !level.getBlockState(target).equals(Blocks.STONE.defaultBlockState())
-                || level.getBlockEntity(target) != null
+        if (!level.hasChunkAt(target) || !level.mayInteract(player, target)) {
+            player.displayClientMessage(Component.translatable("message.spacecraft.assembly_unsupported"), true);
+            return;
+        }
+        BlockState carried = level.getBlockState(target);
+        if (!isSupportedBlock(level, target, carried)
                 || !level.getEntities((net.minecraft.world.entity.Entity) null, new AABB(target), e -> e.isAlive() && !e.isSpectator()).isEmpty()
                 || !level.getEntities((net.minecraft.world.entity.Entity) null, new AABB(pos), e -> e.isAlive() && !e.isSpectator()).isEmpty()) {
             player.displayClientMessage(Component.translatable("message.spacecraft.assembly_unsupported"), true);
             return;
         }
         PhysicsBoxEntity box = null;
-        boolean removedAssembler = false, removedStone = false, added = false;
+        boolean removedAssembler = false, removedBlock = false, added = false;
         try {
             box = Spacecraft.PHYSICS_BOX.get().create(level);
             if (box == null) throw new IllegalStateException("Could not create assembly");
             box.moveTo(target.getX() + 0.5, target.getY(), target.getZ() + 0.5, 0, 0);
-            box.configureAssembly(facing, target, pos);
+            box.configureAssembly(facing, target, pos, carried);
             // Allocate physics first; failure leaves both original blocks untouched.
             box.initializePhysics();
-            if (!level.getBlockState(pos).equals(assemblerState) || !level.getBlockState(target).is(Blocks.STONE))
+            if (!level.getBlockState(pos).equals(assemblerState) || !level.getBlockState(target).equals(carried))
                 throw new IllegalStateException("Source blocks changed");
             removedAssembler = level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
             if (!removedAssembler) throw new IllegalStateException("Could not remove assembler");
-            removedStone = level.setBlock(target, Blocks.AIR.defaultBlockState(), 3);
-            if (!removedStone) throw new IllegalStateException("Could not remove stone");
+            removedBlock = level.setBlock(target, Blocks.AIR.defaultBlockState(), 3);
+            if (!removedBlock) throw new IllegalStateException("Could not remove block");
             box.clearIgnoredSources();
             added = level.addFreshEntity(box);
             if (!added) throw new IllegalStateException("Could not add assembly entity");
@@ -124,12 +132,25 @@ public final class AssemblerNetwork {
         } catch (Exception | LinkageError error) {
             LOGGER.error("Could not assemble physics object", error);
             if (!added) {
-                if (removedStone) level.setBlock(target, Blocks.STONE.defaultBlockState(), 3);
+                if (removedBlock) level.setBlock(target, carried, 3);
                 if (removedAssembler) level.setBlock(pos, assemblerState, 3);
                 if (box != null) box.discard();
             }
             player.displayClientMessage(Component.translatable("message.spacecraft.assembly_failed"), true);
         }
+    }
+
+    /** Conservative first expansion: vanilla full cubes with no custom block behaviour or data. */
+    private static boolean isSupportedBlock(net.minecraft.server.level.ServerLevel level, BlockPos pos, BlockState state) {
+        Block block = state.getBlock();
+        Class<?> type = block.getClass();
+        return AssemblyBlockPolicy.supports(
+            BuiltInRegistries.BLOCK.getKey(block).getNamespace().equals("minecraft"),
+            type == Block.class || type == RotatedPillarBlock.class,
+            state.isAir(), state.hasBlockEntity() || level.getBlockEntity(pos) != null,
+            !state.getFluidState().isEmpty(), state.getDestroySpeed(level, pos) < 0,
+            state.getRenderShape() == RenderShape.MODEL, state.isCollisionShapeFullBlock(level, pos),
+            state.canSurvive(level, pos));
     }
 
 }

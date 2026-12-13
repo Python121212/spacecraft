@@ -10,7 +10,6 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.EntityRenderersEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -32,7 +31,7 @@ public class PhysicsBoxRenderer extends EntityRenderer<PhysicsBoxEntity> {
         pose.translate(0, 0.5, 0);
         pose.mulPose(new Quaternionf(entity.qx(), entity.qy(), entity.qz(), entity.qw()));
         pose.translate(-0.5, -0.5, -0.5);
-        context.getBlockRenderDispatcher().renderSingleBlock(Blocks.STONE.defaultBlockState(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
+        context.getBlockRenderDispatcher().renderSingleBlock(entity.carriedBlock(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
         if (entity.isAssembled()) {
             var direction = entity.assemblerFacing();
             pose.translate(direction.getStepX(), direction.getStepY(), direction.getStepZ());

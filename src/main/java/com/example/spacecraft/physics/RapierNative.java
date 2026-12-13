@@ -44,6 +44,7 @@ public final class RapierNative {
 
     public static native long createBoxWorld(double[] terrainBoxes);
     public static native long createCompoundBoxWorld(double[] terrainBoxes, double[] attachedBoxes);
+    public static native long createVoxelBoxWorld(double[] terrainBoxes, double[] baseBoxes, double[] attachedBoxes);
     public static native double[] stepBoxWorld(long handle);
     public static native void destroyBoxWorld(long handle);
     public static native void updateBoxTerrain(long handle, double[] terrainBoxes);

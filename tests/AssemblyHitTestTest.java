@@ -23,6 +23,9 @@ public class AssemblyHitTestTest {
         double h = Math.sqrt(.5);
         check(AssemblyHitTest.hitsAssembler(new double[]{0,3,0},new double[]{0,-3,0},shape,0,0,h,h), true, "rotated assembler first");
         check(AssemblyHitTest.hitsAssembler(new double[]{0,-3,0},new double[]{0,3,0},shape,0,0,h,h), false, "rotated stone first");
+        double[] lowerSlab = {-.5,-.5,-.5,.5,0,.5};
+        check(AssemblyHitTest.hitsAssembler(new double[]{-3,.25,0},new double[]{3,.25,0},lowerSlab,shape,0,0,0,1), true, "ray passes above slab to assembler");
+        check(AssemblyHitTest.hitsAssembler(new double[]{-3,-.25,0},new double[]{3,-.25,0},lowerSlab,shape,0,0,0,1), false, "slab blocks ray");
         check(AssemblyHitTest.hitsAssembler(new double[]{3,2,0},new double[]{-3,2,0},shape,0,0,0,1), false, "misses both shapes");
         check(AssemblyHitTest.hitsAssembler(new double[]{3,0,0},new double[]{0,0,0},new double[]{.5,-.1,-.1,.7,.1,.1, 1,-.5,-.5,1.5,.5,.5},0,0,0,1), true, "multiple shapes");
         check(AssemblyHitTest.hitsAssembler(new double[]{-3,0,0},new double[]{3,0,0},shape,0,0,0,0), false, "invalid rotation");

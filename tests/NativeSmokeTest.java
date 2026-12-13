@@ -57,6 +57,22 @@ public class NativeSmokeTest {
         } catch (IllegalStateException expected) {
             System.out.println("Empty compound shape correctly rejected");
         }
+        // A bottom slab lands with its bottom half, not the old invisible full cube.
+        long slab = RapierNative.createVoxelBoxWorld(new double[] {-8,-4,-8,8,-3,8},
+            new double[] {-.5,-.5,-.5,.5,0,.5}, new double[] {-.5,.5,-.5,.5,.7,.5});
+        try {
+            double[] p = null;
+            for (int i = 0; i < 100; i++) p = RapierNative.stepBoxWorld(slab);
+            if (p == null || p[1] < -2.65 || p[1] > -2.35) throw new AssertionError("Slab did not land: " + Arrays.toString(p));
+        } finally { RapierNative.destroyBoxWorld(slab); }
+        // A top slab has its bottom at the local origin, and therefore lands half a block lower.
+        long topSlab = RapierNative.createVoxelBoxWorld(new double[] {-8,-4,-8,8,-3,8},
+            new double[] {-.5,0,-.5,.5,.5,.5}, new double[] {-.5,.5,-.5,.5,.7,.5});
+        try {
+            double[] p = null;
+            for (int i = 0; i < 100; i++) p = RapierNative.stepBoxWorld(topSlab);
+            if (p == null || p[1] < -3.15 || p[1] > -2.85) throw new AssertionError("Top slab did not land: " + Arrays.toString(p));
+        } finally { RapierNative.destroyBoxWorld(topSlab); }
         try {
             RapierNative.stepBoxWorld(handle);
             throw new AssertionError("Closed handle should fail");

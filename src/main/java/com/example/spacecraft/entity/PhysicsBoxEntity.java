@@ -80,6 +80,9 @@ public class PhysicsBoxEntity extends Entity {
     private boolean suppressCollisionParts;
     private double[] previousCollisionCenter, previousCollisionRotation;
     private AABB[] previousCollisionBoxes = new AABB[0];
+    private boolean clientPositionPending;
+    private double clientTargetX, clientTargetY, clientTargetZ;
+    private double[] renderPreviousRotation = {0, 0, 0, 1};
     // Server-only: never synchronize container contents to clients through entity data.
     private CompoundTag carriedBlockEntityData;
     private CompoundTag extraChestData;
@@ -242,7 +245,16 @@ public class PhysicsBoxEntity extends Entity {
     public void tick() {
         super.tick();
         updateAssemblyBounds();
-        if (level().isClientSide) { updateCollisionParts(true); return; }
+        if (level().isClientSide) {
+            if (previousCollisionRotation != null) renderPreviousRotation = previousCollisionRotation.clone();
+            if (clientPositionPending) {
+                setPos(clientTargetX, clientTargetY, clientTargetZ);
+                clientPositionPending = false;
+                updateAssemblyBounds();
+            }
+            updateCollisionParts(true);
+            return;
+        }
         if (isAssembled() && FurnaceSnapshot.isFurnace(carriedBlock())) {
             try { getMovingFurnace().tickMoving(); }
             catch (Exception error) { LOGGER.error("Moving furnace stopped; retaining saved data", error); }
@@ -287,6 +299,25 @@ public class PhysicsBoxEntity extends Entity {
             }
         }
     }
+
+    /** Apply packet positions during entity ticks, so vanilla can interpolate the same motion as riders. */
+    @Override
+    public void lerpTo(double x, double y, double z, float yaw, float pitch, int steps, boolean teleport) {
+        if (!level().isClientSide) { super.lerpTo(x, y, z, yaw, pitch, steps, teleport); return; }
+        if (distanceToSqr(x, y, z) > 16.0) {
+            super.lerpTo(x, y, z, yaw, pitch, steps, teleport);
+            setOldPosAndRot();
+            previousCollisionCenter = null;
+            previousCollisionBoxes = new AABB[0];
+            clientPositionPending = false;
+        } else {
+            clientTargetX = x; clientTargetY = y; clientTargetZ = z;
+            clientPositionPending = true;
+            setRot(yaw, pitch);
+        }
+    }
+
+    public double[] previousRenderRotation() { return renderPreviousRotation; }
 
     /** Keep the world's light engine informed without overwriting existing blocks or fluids. */
     private void updateMovingLight() {
@@ -351,20 +382,37 @@ public class PhysicsBoxEntity extends Entity {
             AABB area = previousCollisionBoxes[0];
             for (AABB b : previousCollisionBoxes) area = area.minmax(b);
             for (Entity rider : level().getEntities(this, area.inflate(0.1, 0.25, 0.1), e -> e instanceof net.minecraft.world.entity.LivingEntity && !e.isSpectator() && !e.isPassenger())) {
+                // Players send their own absolute movement to the server. Moving them again on the
+                // server makes its last-good position disagree and causes repeated corrections.
+                if (rider instanceof Player && (!level().isClientSide || !rider.isLocalPlayer())) continue;
                 if (level().isClientSide && !(rider instanceof Player)) continue;
                 AABB feet = rider.getBoundingBox();
-                boolean supported = false;
-                for (AABB b : previousCollisionBoxes) {
+                int support = -1;
+                for (int i = 0; i < previousCollisionBoxes.length; i++) {
+                    AABB b = previousCollisionBoxes[i];
                     if (feet.maxX > b.minX + 1e-6 && feet.minX < b.maxX - 1e-6 && feet.maxZ > b.minZ + 1e-6 && feet.minZ < b.maxZ - 1e-6
-                        && Math.abs(feet.minY - b.maxY) < 0.08 && rider.getDeltaMovement().y <= 0.05) { supported = true; break; }
+                        && Math.abs(feet.minY - b.maxY) < 0.08 && rider.getDeltaMovement().y <= 0.05) { support = i; break; }
                 }
-                if (!supported) continue;
+                if (support < 0 || support >= next.length) continue;
                 double[] delta = CollisionGeometry.carryPoint(rider.getX(), rider.getY(), rider.getZ(), previousCollisionCenter, previousCollisionRotation, center, rotation);
-                // Avoid teleporting riders after reload, packet jumps, or fast rotations.
-                if (delta[0]*delta[0] + delta[1]*delta[1] + delta[2]*delta[2] > 1.0) continue;
+                // Minecraft stands on the AABB top, not the true rotated surface. Follow that top
+                // vertically to avoid embedding the feet in the approximate collision geometry.
+                delta[1] = next[support].maxY - previousCollisionBoxes[support].maxY;
+                double distanceSq = delta[0]*delta[0] + delta[1]*delta[1] + delta[2]*delta[2];
+                // Entity.move with zero/tiny displacement still clears onGround; doing that every
+                // tick caused stationary riders to alternate between grounded and falling.
+                if (distanceSq <= 1.0e-7 || distanceSq > 1.0) continue;
+                boolean wasGrounded = rider.onGround();
                 suppressCollisionParts = true;
                 try { rider.move(MoverType.SELF, new Vec3(delta[0], delta[1], delta[2])); }
                 finally { suppressCollisionParts = false; }
+                AABB movedFeet = rider.getBoundingBox(), top = next[support];
+                if (wasGrounded && Math.abs(movedFeet.minY - top.maxY) < 0.02
+                        && movedFeet.maxX > top.minX && movedFeet.minX < top.maxX
+                        && movedFeet.maxZ > top.minZ && movedFeet.minZ < top.maxZ) {
+                    rider.setOnGround(true);
+                    rider.verticalCollisionBelow = true;
+                }
             }
         }
         for (int i = 0; i < collisionParts.length; i++) {

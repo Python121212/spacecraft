@@ -32,7 +32,10 @@ public class PhysicsBoxRenderer extends EntityRenderer<PhysicsBoxEntity> {
     public void render(PhysicsBoxEntity entity, float yaw, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
         pose.pushPose();
         pose.translate(0, 0.5, 0);
-        pose.mulPose(new Quaternionf(entity.qx(), entity.qy(), entity.qz(), entity.qw()));
+        double[] previous = entity.previousRenderRotation();
+        Quaternionf rotation = new Quaternionf((float) previous[0], (float) previous[1], (float) previous[2], (float) previous[3]);
+        rotation.slerp(new Quaternionf(entity.qx(), entity.qy(), entity.qz(), entity.qw()), partialTick).normalize();
+        pose.mulPose(rotation);
         pose.translate(-0.5, -0.5, -0.5);
         if (ChestSnapshot.isChest(entity.carriedBlock())) {
             // A client-only empty preview renders the actual chest type and facing; contents remain server-side.

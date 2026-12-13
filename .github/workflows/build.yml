@@ -177,7 +177,7 @@ jobs:
           python3 - <<'PY'
           import json
           from zipfile import ZipFile
-          with ZipFile('build/libs/spacecraft-1.0.16.jar') as jar:
+          with ZipFile('build/libs/spacecraft-1.0.17.jar') as jar:
               names = set(jar.namelist())
               assert 'META-INF/mods.toml' in names
               assert json.loads(jar.read('pack.mcmeta'))['pack']['pack_format'] == 15
@@ -210,7 +210,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: spacecraft-forge-1.20.1
-          path: build/libs/spacecraft-1.0.16.jar
+          path: build/libs/spacecraft-1.0.17.jar
           if-no-files-found: error
 
   release:
@@ -233,9 +233,9 @@ jobs:
           set -euo pipefail
           tag="build-${COMMIT:0:12}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/spacecraft-1.0.16.jar --clobber
+            gh release upload "$tag" dist/spacecraft-1.0.17.jar --clobber
           else
-            gh release create "$tag" dist/spacecraft-1.0.16.jar \
+            gh release create "$tag" dist/spacecraft-1.0.17.jar \
               --target "$COMMIT" --title "Forge 1.20.1 prototype ($tag)" \
               --notes "樽・ホッパー等のインベントリ、作業台、トラップドア、砂・砂利を追加する試作。全ブロック・自動搬送には未対応です。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
           fi
@@ -261,9 +261,9 @@ jobs:
           set -euo pipefail
           tag="preview-${COMMIT:0:12}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/spacecraft-1.0.16.jar --clobber
+            gh release upload "$tag" dist/spacecraft-1.0.17.jar --clobber
           else
-            gh release create "$tag" dist/spacecraft-1.0.16.jar \
+            gh release create "$tag" dist/spacecraft-1.0.17.jar \
               --target "$COMMIT" --prerelease --title "Forge 1.20.1 experimental preview ($tag)" \
               --notes "試作版です。全ブロックには未対応、Android実機未検証です。バックアップ済みのテストワールドでお試しください。コミット: $COMMIT"
           fi

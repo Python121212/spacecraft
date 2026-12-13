@@ -47,10 +47,23 @@ public class AssemblyGameTests {
         level.addFreshEntity(stand);
         stand.move(net.minecraft.world.entity.MoverType.SELF, new net.minecraft.world.phys.Vec3(0, -2, 0));
         if (Math.abs(stand.getY() - (pos.getY()+0.5)) > 1e-5) throw new AssertionError("Rider did not land on slab: " + stand.getY());
+        if (!stand.onGround()) throw new AssertionError("Landing did not set onGround");
+        refreshCollision(box, true);
+        if (!stand.onGround()) throw new AssertionError("Stationary platform cleared onGround");
         double x = stand.getX();
         box.setPos(box.getX() + 0.25, box.getY(), box.getZ());
         refreshCollision(box, true);
         if (Math.abs(stand.getX() - x - 0.25) > 1e-5) throw new AssertionError("Rider was not carried");
+        if (!stand.onGround()) throw new AssertionError("Moving platform cleared onGround");
+        double y = stand.getY();
+        box.setPos(box.getX(), box.getY() + 0.125, box.getZ());
+        refreshCollision(box, true);
+        if (Math.abs(stand.getY() - y - 0.125) > 1e-5 || !stand.onGround())
+            throw new AssertionError("Rider did not follow rising platform");
+        box.setPos(box.getX(), box.getY() - 0.125, box.getZ());
+        refreshCollision(box, true);
+        if (Math.abs(stand.getY() - y) > 1e-5 || !stand.onGround())
+            throw new AssertionError("Rider did not follow descending platform");
         level.setBlock(pos.east().above(), Blocks.STONE.defaultBlockState(), 3);
         x = stand.getX();
         box.setPos(box.getX() + 0.2, box.getY(), box.getZ());

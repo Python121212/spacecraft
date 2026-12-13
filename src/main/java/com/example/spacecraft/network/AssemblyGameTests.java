@@ -52,8 +52,11 @@ public class AssemblyGameTests {
         var entities = level.getEntitiesOfClass(PhysicsBoxEntity.class, new AABB(lower).inflate(2));
         if (entities.size() != 1) throw new AssertionError("Door assembly missing");
         var box = entities.get(0);
-        if (!box.toggleCarriedDoor(player) || !box.carriedBlock().getValue(net.minecraft.world.level.block.DoorBlock.OPEN))
-            throw new AssertionError("Door did not open");
+        // Exercise the same aiming/interaction path used by real players, not only the toggle helper.
+        player.moveTo(target.getX() + 0.5, target.getY() - 1, target.getZ() + 4.0, 180, 0);
+        box.interact(player, net.minecraft.world.InteractionHand.MAIN_HAND);
+        if (!box.carriedBlock().getValue(net.minecraft.world.level.block.DoorBlock.OPEN))
+            throw new AssertionError("Aimed door interaction did not open");
         if (!box.toggleCarriedDoor(player) || box.carriedBlock().getValue(net.minecraft.world.level.block.DoorBlock.OPEN))
             throw new AssertionError("Door did not close");
         if (!box.toggleCarriedDoor(player)) throw new AssertionError("Door did not reopen");
@@ -144,7 +147,9 @@ public class AssemblyGameTests {
         var entities = level.getEntitiesOfClass(PhysicsBoxEntity.class, new AABB(pos).inflate(2));
         if (entities.size() != 1) throw new AssertionError("Expected one double chest entity");
         var original = entities.get(0);
-        if (!original.openCarriedChest(player) || player.containerMenu.slots.size() != 90) throw new AssertionError("Double chest menu did not open");
+        player.moveTo(otherPos.getX() + 0.5, otherPos.getY() - 1, otherPos.getZ() + 4.0, 180, 0);
+        original.interact(player, net.minecraft.world.InteractionHand.MAIN_HAND);
+        if (player.containerMenu.slots.size() != 90) throw new AssertionError("Aiming at the other chest half did not open the menu");
         var first = player.containerMenu.getSlot(0).getItem();
         var second = player.containerMenu.getSlot(27).getItem();
         if (!(first.is(Items.DIAMOND) && second.is(Items.EMERALD) || first.is(Items.EMERALD) && second.is(Items.DIAMOND)))

@@ -230,5 +230,5 @@ jobs:
           else
             gh release create "$tag" dist/spacecraft-1.0.14.jar \
               --target "$COMMIT" --title "Forge 1.20.1 prototype ($tag)" \
-              --notes "物理化中のかまど・溶鉱炉・燻製器の操作と精錬に対応する試作。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
+              --notes "ラージチェスト・かまど類・ドア・移動する光源を一部追加する試作。全ブロック対応ではありません。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
           fi

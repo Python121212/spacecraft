@@ -4,6 +4,8 @@ import com.example.spacecraft.physics.RapierNative;
 import com.example.spacecraft.Spacecraft;
 import com.example.spacecraft.block.PhysicsAssemblerBlock;
 import com.example.spacecraft.block.ChestSnapshot;
+import com.example.spacecraft.block.FurnaceSnapshot;
+import net.minecraft.world.level.block.AbstractFurnaceBlock;
 import com.example.spacecraft.client.AssemblerScreen;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
@@ -64,6 +66,7 @@ public class PhysicsBoxEntity extends Entity {
     // Server-only: never synchronize container contents to clients through entity data.
     private CompoundTag carriedBlockEntityData;
     private MovingChestInventory movingChest;
+    private MovingFurnace movingFurnace;
 
     public PhysicsBoxEntity(EntityType<? extends PhysicsBoxEntity> type, Level level) {
         super(type, level);
@@ -95,7 +98,7 @@ public class PhysicsBoxEntity extends Entity {
         ignoredAssembler = assembler.immutable();
     }
 
-    public void setCarriedBlockEntityData(CompoundTag tag) { carriedBlockEntityData = tag == null ? null : tag.copy(); movingChest = null; }
+    public void setCarriedBlockEntityData(CompoundTag tag) { carriedBlockEntityData = tag == null ? null : tag.copy(); movingChest = null; movingFurnace = null; }
     void updateCarriedBlockEntityData(CompoundTag tag) { carriedBlockEntityData = tag.copy(); }
     public CompoundTag carriedBlockEntityData() { return carriedBlockEntityData == null ? null : carriedBlockEntityData.copy(); }
 
@@ -184,7 +187,12 @@ public class PhysicsBoxEntity extends Entity {
     public void tick() {
         super.tick();
         updateAssemblyBounds();
-        if (level().isClientSide || physicsFaulted) return;
+        if (level().isClientSide) return;
+        if (isAssembled() && FurnaceSnapshot.isFurnace(carriedBlock())) {
+            try { getMovingFurnace().tickMoving(); }
+            catch (Exception error) { LOGGER.error("Moving furnace stopped; retaining saved data", error); }
+        }
+        if (physicsFaulted) return;
         try {
             initializePhysics();
             BlockPos currentOrigin = BlockPos.containing(getX(), getY() + 0.5, getZ());
@@ -284,7 +292,40 @@ public class PhysicsBoxEntity extends Entity {
             if (!level().isClientSide && player instanceof ServerPlayer serverPlayer) openCarriedChest(serverPlayer);
             return InteractionResult.sidedSuccess(level().isClientSide);
         }
+        if (FurnaceSnapshot.isFurnace(carriedBlock()) && isAimingAtPart(player, false)) {
+            if (!level().isClientSide && player instanceof ServerPlayer serverPlayer) openCarriedFurnace(serverPlayer);
+            return InteractionResult.sidedSuccess(level().isClientSide);
+        }
         return InteractionResult.PASS;
+    }
+
+    public void setFurnaceLit(boolean lit) {
+        if (FurnaceSnapshot.isFurnace(carriedBlock())) entityData.set(CARRIED_BLOCK, carriedBlock().setValue(AbstractFurnaceBlock.LIT, lit));
+    }
+
+    private MovingFurnace getMovingFurnace() {
+        if (movingFurnace == null) {
+            if (!FurnaceSnapshot.isFurnace(carriedBlock()) || carriedBlockEntityData == null) throw new IllegalStateException("Missing furnace snapshot");
+            MovingFurnace furnace = new MovingFurnace(this, blockPosition(), carriedBlock());
+            furnace.load(carriedBlockEntityData.copy());
+            furnace.start();
+            movingFurnace = furnace;
+        }
+        return movingFurnace;
+    }
+
+    public boolean openCarriedFurnace(ServerPlayer player) {
+        if (!(level() instanceof ServerLevel server) || !isAssembled() || isRemoved() || !FurnaceSnapshot.isFurnace(carriedBlock())
+            || player.level() != server || !player.isAlive() || player.isSpectator() || player.distanceToSqr(this) > 64
+            || !server.mayInteract(player, blockPosition())) return false;
+        try {
+            MovingFurnace furnace = getMovingFurnace();
+            if (!furnace.canOpen(player)) return false;
+            return player.openMenu(furnace).isPresent();
+        } catch (Exception error) {
+            LOGGER.error("Could not open moving furnace", error);
+            return false;
+        }
     }
 
     /** Opens a vanilla chest menu backed by private, server-side entity data. */
@@ -315,12 +356,15 @@ public class PhysicsBoxEntity extends Entity {
     }
 
     private void closeChestViewers() {
-        if (movingChest == null || !(level() instanceof ServerLevel server)) return;
-        movingChest.writeSnapshot();
+        if (!(level() instanceof ServerLevel server)) return;
+        if (movingChest != null) movingChest.writeSnapshot();
+        if (movingFurnace != null) movingFurnace.setChanged();
         for (ServerPlayer player : server.players()) {
-            if (player.containerMenu.slots.stream().anyMatch(slot -> slot.container == movingChest)) player.closeContainer();
+            if (player.containerMenu.slots.stream().anyMatch(slot -> (movingChest != null && slot.container == movingChest)
+                    || (movingFurnace != null && slot.container == movingFurnace))) player.closeContainer();
         }
-        movingChest.writeSnapshot();
+        if (movingChest != null) movingChest.writeSnapshot();
+        if (movingFurnace != null) movingFurnace.setChanged();
     }
 
     /** Returns both original blocks only if two empty positions and player permissions are available. */
@@ -340,8 +384,10 @@ public class PhysicsBoxEntity extends Entity {
             .setValue(PhysicsAssemblerBlock.FACING, assemblerFacing()).setValue(PhysicsAssemblerBlock.LEVER_UP, false);
         BlockState carried = carriedBlock();
         boolean chest = ChestSnapshot.isChest(carried);
-        if (carried.isAir() || (!chest && carried.hasBlockEntity()) || !carried.getFluidState().isEmpty()
+        boolean furnace = FurnaceSnapshot.isFurnace(carried);
+        if (carried.isAir() || (!chest && !furnace && carried.hasBlockEntity()) || !carried.getFluidState().isEmpty()
                 || (chest && (carriedBlockEntityData == null || !ChestSnapshot.canPlace(server, target, carried)))
+                || (furnace && carriedBlockEntityData == null)
                 || !carried.canSurvive(server, target)) {
             player.displayClientMessage(Component.translatable("message.spacecraft.recovery_blocked"), true);
             return false;
@@ -354,6 +400,7 @@ public class PhysicsBoxEntity extends Entity {
                 throw new IllegalStateException("Could not restore target block");
             }
             if (chest) ChestSnapshot.restoreData(server, target, carried, carriedBlockEntityData);
+            if (furnace) FurnaceSnapshot.restoreData(server, target, carried, carriedBlockEntityData);
             if (!server.setBlock(assembler, assemblerState, 3)
                     || !server.getBlockState(target).equals(carried)
                     || !server.getBlockState(assembler).equals(assemblerState)) {
@@ -365,7 +412,7 @@ public class PhysicsBoxEntity extends Entity {
         } catch (Exception error) {
             if (server.getBlockState(assembler).equals(assemblerState)) server.setBlock(assembler, Blocks.AIR.defaultBlockState(), 3);
             if (placedBlock && server.getBlockState(target).equals(carried)) {
-                if (chest) ChestSnapshot.detach(server, target); // prevent dropping the restored inventory on rollback
+                if (chest || furnace) ChestSnapshot.detach(server, target); // prevent dropping the restored inventory on rollback
                 server.setBlock(target, Blocks.AIR.defaultBlockState(), 3);
             }
             LOGGER.error("Recovery failed; physics object remains", error);
@@ -416,6 +463,7 @@ public class PhysicsBoxEntity extends Entity {
     @Override
     protected void addAdditionalSaveData(CompoundTag tag) {
         if (!level().isClientSide && movingChest != null) movingChest.writeSnapshot();
+        if (!level().isClientSide && movingFurnace != null) movingFurnace.setChanged();
         tag.putBoolean("SpacecraftAssembled", isAssembled());
         tag.put("SpacecraftCarriedBlock", NbtUtils.writeBlockState(carriedBlock()));
         if (carriedBlockEntityData != null) tag.put("SpacecraftBlockEntity", carriedBlockEntityData.copy());

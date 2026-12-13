@@ -3,6 +3,7 @@ package com.example.spacecraft.network;
 import com.example.spacecraft.Spacecraft;
 import com.example.spacecraft.block.PhysicsAssemblerBlock;
 import com.example.spacecraft.block.ChestSnapshot;
+import com.example.spacecraft.block.FurnaceSnapshot;
 import net.minecraft.nbt.CompoundTag;
 import com.example.spacecraft.entity.PhysicsBoxEntity;
 import com.mojang.logging.LogUtils;
@@ -123,8 +124,9 @@ public final class AssemblerNetwork {
             if (box == null) throw new IllegalStateException("Could not create assembly");
             box.moveTo(target.getX() + 0.5, target.getY(), target.getZ() + 0.5, 0, 0);
             box.configureAssembly(facing, target, pos, carried);
-            if (ChestSnapshot.isChest(carried)) {
-                chestData = ChestSnapshot.capture(level, target, carried);
+            if (ChestSnapshot.isChest(carried) || FurnaceSnapshot.isFurnace(carried)) {
+                chestData = ChestSnapshot.isChest(carried) ? ChestSnapshot.capture(level, target, carried)
+                    : FurnaceSnapshot.capture(level, target, carried);
                 box.setCarriedBlockEntityData(chestData);
             }
             // Allocate physics first; failure leaves both original blocks untouched.
@@ -149,7 +151,10 @@ public final class AssemblerNetwork {
             if (!added) {
                 try {
                     if (removedBlock || level.getBlockState(target).isAir()) level.setBlock(target, carried, 3);
-                    if (chestDetached) ChestSnapshot.restoreData(level, target, carried, chestData);
+                    if (chestDetached) {
+                        if (ChestSnapshot.isChest(carried)) ChestSnapshot.restoreData(level, target, carried, chestData);
+                        else FurnaceSnapshot.restoreData(level, target, carried, chestData);
+                    }
                     if (removedAssembler) level.setBlock(pos, assemblerState, 3);
                     if (box != null) box.discard();
                 } catch (Exception rollbackError) {
@@ -172,7 +177,7 @@ public final class AssemblerNetwork {
         if (!BuiltInRegistries.BLOCK.getKey(block).getNamespace().equals("minecraft") || state.isAir()
             || !state.getFluidState().isEmpty() || state.getDestroySpeed(level, pos) < 0
             || !state.canSurvive(level, pos) || state.getCollisionShape(level, pos).isEmpty()) return false;
-        if (singleChest) return true;
+        if (singleChest || FurnaceSnapshot.canTake(level, pos, state)) return true;
         return knownType && !state.hasBlockEntity() && level.getBlockEntity(pos) == null
             && state.getRenderShape() == RenderShape.MODEL;
     }

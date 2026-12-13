@@ -28,6 +28,55 @@ public class AssemblyGameTests {
     @GameTest(template = "empty", timeoutTicks = 100)
     public static void trappedChestRoundTrip(GameTestHelper h) { chestRoundTrip(h, true); }
 
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void furnaceRoundTrip(GameTestHelper h) { furnaceRoundTrip(h, Blocks.FURNACE, Items.IRON_ORE, Items.IRON_INGOT); }
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void blastFurnaceRoundTrip(GameTestHelper h) { furnaceRoundTrip(h, Blocks.BLAST_FURNACE, Items.IRON_ORE, Items.IRON_INGOT); }
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void smokerRoundTrip(GameTestHelper h) { furnaceRoundTrip(h, Blocks.SMOKER, Items.BEEF, Items.COOKED_BEEF); }
+
+    private static void furnaceRoundTrip(GameTestHelper h, net.minecraft.world.level.block.Block block,
+                                          net.minecraft.world.item.Item input, net.minecraft.world.item.Item output) {
+        var level = h.getLevel();
+        var rel = new BlockPos(2, 2, 2);
+        var pos = h.absolutePos(rel);
+        var assemblerPos = pos.above();
+        h.setBlock(2, 1, 2, Blocks.STONE);
+        h.setBlock(rel, block);
+        h.setBlock(rel.above(), Spacecraft.PHYSICS_ASSEMBLER.get());
+        var furnace = (net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity) level.getBlockEntity(pos);
+        furnace.setItem(0, new ItemStack(input, 2));
+        furnace.setItem(1, new ItemStack(Items.COAL, 1));
+        var player = FakePlayerFactory.getMinecraft(level);
+        player.moveTo(pos.getX() + 3, pos.getY(), pos.getZ() + 3, 0, 0);
+        AssemblerNetwork.assemble(player, assemblerPos, level.getBlockState(assemblerPos));
+        var entities = level.getEntitiesOfClass(PhysicsBoxEntity.class, new AABB(pos).inflate(2));
+        if (entities.size() != 1 || !level.getBlockState(pos).isAir()) throw new AssertionError("Furnace not assembled");
+        PhysicsBoxEntity box = entities.get(0);
+        if (!box.openCarriedFurnace(player)) throw new AssertionError("Moving furnace menu did not open");
+        if (!(player.containerMenu instanceof net.minecraft.world.inventory.AbstractFurnaceMenu)) throw new AssertionError("Wrong furnace menu");
+        player.closeContainer();
+        h.runAfterDelay(240, () -> {
+            var snapshot = box.saveWithoutId(new CompoundTag());
+            var loaded = Spacecraft.PHYSICS_BOX.get().create(level);
+            if (loaded == null) throw new AssertionError("Could not recreate furnace assembly");
+            loaded.load(snapshot);
+            var decoded = net.minecraft.world.level.block.entity.BlockEntity.loadStatic(pos, box.carriedBlock(), loaded.carriedBlockEntityData());
+            if (!(decoded instanceof net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity f)
+                    || !f.getItem(2).is(output) || f.getItem(2).getCount() < 1)
+                throw new AssertionError("Furnace did not smelt while moving");
+            if (!level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(3)).isEmpty()) throw new AssertionError("Furnace dropped contents");
+            box.discard();
+            if (!loaded.tryRecover(player)) throw new AssertionError("Furnace recovery failed");
+            var recoveredPos = loaded.blockPosition();
+            var recovered = level.getBlockEntity(recoveredPos);
+            if (!(recovered instanceof net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity f2)
+                    || !f2.getItem(2).is(output)) throw new AssertionError("Furnace contents not recovered");
+            System.out.println("SPACECRAFT_MOVING_FURNACE_PASSED");
+            h.succeed();
+        });
+    }
+
     private static void chestRoundTrip(GameTestHelper h, boolean trapped) {
         var level = h.getLevel();
         var rel = new BlockPos(2, 2, 2);

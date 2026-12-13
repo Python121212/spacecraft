@@ -11,7 +11,7 @@ path = Path('client-ride-integration.log')
 with path.open('wb') as log:
     process = subprocess.Popen(['xvfb-run', '-a', './gradlew', 'runClient', '-PrideIntegration'], stdout=log,
                                stderr=subprocess.STDOUT, start_new_session=True)
-    deadline = time.monotonic() + 420
+    deadline = time.monotonic() + 240
     passed = False
     try:
         while time.monotonic() < deadline:
@@ -33,9 +33,9 @@ with path.open('wb') as log:
                 process.wait()
 
 if not passed:
-    for line in path.read_text(errors='replace').splitlines()[-100:]:
-        if any(word in line.lower() for word in ('error', 'exception', 'failed', 'crash', 'mixin')):
-            print('::error::' + line.replace('%', '%25').replace('\r', '%0D'))
+    lines = path.read_text(errors='replace').splitlines()
+    for line in lines[-60:]:
+        print('::notice::' + line[:500].replace('%', '%25').replace('\r', '%0D'))
     print('::error::Integrated-client rider diagnostic did not complete')
     sys.exit(1)
 result = next(line for line in path.read_text(errors='replace').splitlines() if 'SPACECRAFT_INTEGRATION_RESULT' in line)

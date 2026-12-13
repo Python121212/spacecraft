@@ -143,13 +143,13 @@ public class AssemblyGameTests {
         class Receiver extends net.minecraft.server.network.ServerGamePacketListenerImpl {
             net.minecraft.network.protocol.game.ServerboundMovePlayerPacket received;
             boolean suppressed;
-            Receiver() { super(level.getServer(), new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND), player); }
+            Receiver(net.minecraft.server.level.ServerPlayer target) { super(level.getServer(), new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND), target); }
             @Override public void handleMovePlayer(net.minecraft.network.protocol.game.ServerboundMovePlayerPacket packet) {
                 received = packet;
                 suppressed = !box.getParts()[0].canBeCollidedWith();
             }
         }
-        var receiver = new Receiver();
+        var receiver = new Receiver(player);
         player.connection = receiver;
         try {
             // The body moved between the client pose and server handling.

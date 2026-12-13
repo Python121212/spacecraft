@@ -147,6 +147,20 @@ jobs:
           PY
             exit 1
           }
+      - name: Run Forge GameTests
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew runGameTestServer 2>&1 | tee gametest.log || {
+            python3 - <<'PY'
+          from pathlib import Path
+          lines = Path('gametest.log').read_text(errors='replace').splitlines()
+          for line in lines:
+              if any(x in line.lower() for x in ('error', 'failed', 'exception', 'assertion')):
+                  print('::error::' + line.replace('%', '%25').replace('\r', '%0D'))
+          PY
+            exit 1
+          }
       - name: Check JAR contents
         run: |
           python3 - <<'PY'

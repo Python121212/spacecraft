@@ -100,7 +100,7 @@ public final class AssemblerNetwork {
             context.setPacketHandled(true);
         }
     }
-    private static void assemble(ServerPlayer player, BlockPos pos, BlockState assemblerState) {
+    static void assemble(ServerPlayer player, BlockPos pos, BlockState assemblerState) {
         var level = player.serverLevel();
         Direction facing = assemblerState.getValue(PhysicsAssemblerBlock.FACING);
         BlockPos target = pos.relative(facing.getOpposite());

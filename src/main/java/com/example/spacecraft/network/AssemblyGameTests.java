@@ -1,0 +1,66 @@
+package com.example.spacecraft.network;
+
+import com.example.spacecraft.Spacecraft;
+import com.example.spacecraft.block.ChestSnapshot;
+import com.example.spacecraft.entity.PhysicsBoxEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.phys.AABB;
+import net.minecraftforge.common.util.FakePlayerFactory;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
+
+@GameTestHolder("spacecraft")
+@PrefixGameTestTemplate(false)
+public class AssemblyGameTests {
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void chestRoundTrip(GameTestHelper h) {
+        var level = h.getLevel();
+        var rel = new BlockPos(2, 2, 2);
+        var chestPos = h.absolutePos(rel);
+        var assemblerPos = chestPos.above();
+        h.setBlock(2, 1, 2, Blocks.STONE);
+        h.setBlock(rel, Blocks.CHEST);
+        h.setBlock(rel.above(), Spacecraft.PHYSICS_ASSEMBLER.get());
+        var chest = (ChestBlockEntity) level.getBlockEntity(chestPos);
+        chest.setItem(0, new ItemStack(Items.DIAMOND, 17));
+        chest.setItem(13, new ItemStack(Items.APPLE, 6));
+        chest.setChanged();
+        var player = FakePlayerFactory.getMinecraft(level);
+        player.moveTo(chestPos.getX() + 4, chestPos.getY(), chestPos.getZ() + 4, 0, 0);
+        AssemblerNetwork.assemble(player, assemblerPos, level.getBlockState(assemblerPos));
+        if (!level.getBlockState(chestPos).isAir()) throw new AssertionError("Chest was not assembled");
+        var entities = level.getEntitiesOfClass(PhysicsBoxEntity.class, new AABB(chestPos).inflate(2));
+        if (entities.size() != 1) throw new AssertionError("Expected one assembly, got " + entities.size());
+        if (!level.getEntitiesOfClass(ItemEntity.class, new AABB(chestPos).inflate(2)).isEmpty())
+            throw new AssertionError("Chest dropped items during assembly");
+        PhysicsBoxEntity original = entities.get(0);
+        CompoundTag saved = original.saveWithoutId(new CompoundTag());
+        original.discard();
+        PhysicsBoxEntity reloaded = Spacecraft.PHYSICS_BOX.get().create(level);
+        if (reloaded == null) throw new AssertionError("Could not recreate assembly");
+        reloaded.load(saved);
+        // A blocked restore must leave its snapshot available for a later retry.
+        level.setBlock(assemblerPos, Blocks.STONE.defaultBlockState(), 3);
+        if (reloaded.tryRecover(player)) throw new AssertionError("Blocked recovery unexpectedly succeeded");
+        if (reloaded.carriedBlockEntityData() == null) throw new AssertionError("Blocked recovery lost chest data");
+        level.setBlock(assemblerPos, Blocks.AIR.defaultBlockState(), 3);
+        if (!reloaded.tryRecover(player)) throw new AssertionError("Recovery failed");
+        var restored = level.getBlockEntity(chestPos);
+        if (!(restored instanceof ChestBlockEntity c)) throw new AssertionError("Chest block entity missing");
+        if (!c.getItem(0).is(Items.DIAMOND) || c.getItem(0).getCount() != 17
+            || !c.getItem(13).is(Items.APPLE) || c.getItem(13).getCount() != 6)
+            throw new AssertionError("Chest contents changed during round trip");
+        if (!level.getEntitiesOfClass(ItemEntity.class, new AABB(chestPos).inflate(2)).isEmpty())
+            throw new AssertionError("Recovery dropped or duplicated items");
+        h.succeed();
+    }
+}

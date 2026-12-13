@@ -3,6 +3,9 @@ package com.example.spacecraft;
 import com.example.spacecraft.physics.RapierNative;
 import com.example.spacecraft.network.AssemblerNetwork;
 import com.example.spacecraft.block.PhysicsAssemblerBlock;
+import com.example.spacecraft.block.MovingLightBlock;
+import com.example.spacecraft.block.MovingLightBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import com.example.spacecraft.entity.PhysicsBoxEntity;
 import com.mojang.brigadier.CommandDispatcher;
 import net.minecraft.commands.CommandSourceStack;
@@ -35,6 +38,10 @@ public class Spacecraft {
     public static final String MOD_ID = "spacecraft";
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, MOD_ID);
+    private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES = DeferredRegister.create(ForgeRegistries.BLOCK_ENTITY_TYPES, MOD_ID);
+    public static final RegistryObject<Block> MOVING_LIGHT = BLOCKS.register("moving_light", MovingLightBlock::new);
+    public static final RegistryObject<BlockEntityType<MovingLightBlockEntity>> MOVING_LIGHT_ENTITY = BLOCK_ENTITIES.register("moving_light", () ->
+        BlockEntityType.Builder.of(MovingLightBlockEntity::new, MOVING_LIGHT.get()).build(null));
     private static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, MOD_ID);
     public static final RegistryObject<Block> PHYSICS_ASSEMBLER = BLOCKS.register("physics_assembler", () ->
         new PhysicsAssemblerBlock(BlockBehaviour.Properties.of().strength(2.0F, 6.0F).sound(SoundType.METAL).noOcclusion()));
@@ -49,6 +56,7 @@ public class Spacecraft {
         AssemblerNetwork.register();
         var modBus = FMLJavaModLoadingContext.get().getModEventBus();
         BLOCKS.register(modBus);
+        BLOCK_ENTITIES.register(modBus);
         ITEMS.register(modBus);
         ENTITY_TYPES.register(modBus);
         modBus.addListener(this::addCreativeItems);

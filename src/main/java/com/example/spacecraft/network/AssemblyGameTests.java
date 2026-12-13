@@ -29,6 +29,40 @@ public class AssemblyGameTests {
     public static void trappedChestRoundTrip(GameTestHelper h) { chestRoundTrip(h, true); }
 
     @GameTest(template = "empty", timeoutTicks = 100)
+    public static void movingLight(GameTestHelper h) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(2, 2, 2));
+        h.setBlock(2, 1, 2, Blocks.STONE);
+        level.setBlock(pos, Blocks.GLOWSTONE.defaultBlockState(), 3);
+        level.setBlock(pos.above(), Spacecraft.PHYSICS_ASSEMBLER.get().defaultBlockState(), 3);
+        var player = FakePlayerFactory.getMinecraft(level);
+        player.moveTo(pos.getX() + 4, pos.getY(), pos.getZ() + 4, 0, 0);
+        AssemblerNetwork.assemble(player, pos.above(), level.getBlockState(pos.above()));
+        var entities = level.getEntitiesOfClass(PhysicsBoxEntity.class, new AABB(pos).inflate(2));
+        if (entities.size() != 1) throw new AssertionError("Glowstone assembly failed");
+        var box = entities.get(0);
+        h.runAfterDelay(30, () -> {
+            try {
+                var lightPos = BlockPos.containing(box.getX(), box.getY() + 0.5, box.getZ());
+                if (!level.getBlockState(lightPos).is(Spacecraft.MOVING_LIGHT.get())) throw new AssertionError("Moving light proxy missing");
+                if (level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, lightPos.east()) < 10)
+                    throw new AssertionError("Moving glowstone did not illuminate its surroundings");
+                var proxy = (com.example.spacecraft.block.MovingLightBlockEntity) level.getBlockEntity(lightPos);
+                var other = java.util.UUID.fromString("b4ca6d3e-6f77-4b5b-bddb-a53e1242ce03");
+                proxy.renew(other, 7, level.getGameTime());
+                box.discard();
+                if (!level.getBlockState(lightPos).is(Spacecraft.MOVING_LIGHT.get())
+                    || level.getBlockState(lightPos).getValue(com.example.spacecraft.block.MovingLightBlock.LIGHT) != 7)
+                    throw new AssertionError("Shared light lease was not preserved");
+                proxy.release(other);
+                if (!level.getBlockState(lightPos).isAir()) throw new AssertionError("Light proxy left behind after removal");
+                System.out.println("SPACECRAFT_MOVING_LIGHT_PASSED");
+                h.succeed();
+            } catch (Throwable error) { h.fail(error.toString()); }
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
     public static void doubleChestRight(GameTestHelper h) { doubleChestRoundTrip(h, false, ChestType.RIGHT); }
     @GameTest(template = "empty", timeoutTicks = 100)
     public static void doubleChestLeft(GameTestHelper h) { doubleChestRoundTrip(h, false, ChestType.LEFT); }

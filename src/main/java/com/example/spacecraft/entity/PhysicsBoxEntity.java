@@ -5,6 +5,8 @@ import com.example.spacecraft.Spacecraft;
 import com.example.spacecraft.block.PhysicsAssemblerBlock;
 import com.example.spacecraft.block.ChestSnapshot;
 import com.example.spacecraft.block.FurnaceSnapshot;
+import com.example.spacecraft.block.MovingLightBlock;
+import com.example.spacecraft.block.MovingLightBlockEntity;
 import net.minecraft.world.level.block.AbstractFurnaceBlock;
 import com.example.spacecraft.client.AssemblerScreen;
 import net.minecraftforge.api.distmarker.Dist;
@@ -60,6 +62,7 @@ public class PhysicsBoxEntity extends Entity {
     private long physicsHandle;
     private double anchorX, anchorY, anchorZ;
     private BlockPos terrainOrigin;
+    private BlockPos lightProxyPos;
     private double[] terrainSnapshot;
     private BlockPos ignoredTarget, ignoredAssembler, ignoredExtra;
     private boolean physicsFaulted;
@@ -208,6 +211,7 @@ public class PhysicsBoxEntity extends Entity {
             try { getMovingFurnace().tickMoving(); }
             catch (Exception error) { LOGGER.error("Moving furnace stopped; retaining saved data", error); }
         }
+        updateMovingLight();
         if (physicsFaulted) return;
         try {
             initializePhysics();
@@ -227,6 +231,7 @@ public class PhysicsBoxEntity extends Entity {
             entityData.set(QX, (float) pose[3]); entityData.set(QY, (float) pose[4]);
             entityData.set(QZ, (float) pose[5]); entityData.set(QW, (float) pose[6]);
             updateAssemblyBounds();
+            updateMovingLight();
             if (getY() < level().getMinBuildHeight() - 16) {
                 if (isAssembled()) {
                     stopPhysics();
@@ -243,6 +248,33 @@ public class PhysicsBoxEntity extends Entity {
                 discard();
             }
         }
+    }
+
+    /** Keep the world's light engine informed without overwriting existing blocks or fluids. */
+    private void updateMovingLight() {
+        if (!(level() instanceof ServerLevel server)) return;
+        BlockPos pos = BlockPos.containing(getX(), getY() + 0.5, getZ());
+        int light = isAssembled() ? carriedBlock().getLightEmission(server, pos) : 0;
+        if (lightProxyPos != null && (!lightProxyPos.equals(pos) || light <= 0)) releaseMovingLight();
+        if (light <= 0 || !server.hasChunkAt(pos)) return;
+        BlockState state = server.getBlockState(pos);
+        if (state.isAir()) {
+            if (!server.setBlock(pos, Spacecraft.MOVING_LIGHT.get().defaultBlockState().setValue(MovingLightBlock.LIGHT, light), 3)) return;
+        } else if (!state.is(Spacecraft.MOVING_LIGHT.get())) return;
+        if (server.getBlockEntity(pos) instanceof MovingLightBlockEntity proxy) {
+            proxy.renew(getUUID(), light, server.getGameTime());
+            lightProxyPos = pos.immutable();
+        }
+    }
+
+    private void releaseMovingLight() {
+        if (lightProxyPos != null && level() instanceof ServerLevel server && server.hasChunkAt(lightProxyPos)
+                && server.getBlockEntity(lightProxyPos) instanceof MovingLightBlockEntity proxy) proxy.release(getUUID());
+        lightProxyPos = null;
+    }
+
+    private static boolean isEmptyRecoveryCell(BlockState state) {
+        return state.isAir() || state.is(Spacecraft.MOVING_LIGHT.get());
     }
 
     /** Include the moving assembler in the Minecraft selection bounds, on both sides. */
@@ -407,14 +439,14 @@ public class PhysicsBoxEntity extends Entity {
         BlockPos assembler = target.relative(assemblerFacing());
         BlockPos extra = hasDoubleChest() ? target.relative(extraChestDirection()) : null;
         if (extra != null && (extra.equals(assembler) || !server.hasChunkAt(extra) || !server.mayInteract(player, extra)
-                || !server.getBlockState(extra).isAir()
+                || !isEmptyRecoveryCell(server.getBlockState(extra))
                 || !server.getEntities(this, new AABB(extra), e -> e.isAlive() && !e.isSpectator()).isEmpty())) {
             player.displayClientMessage(Component.translatable("message.spacecraft.recovery_blocked"), true);
             return false;
         }
         if (!server.hasChunkAt(target) || !server.hasChunkAt(assembler)
                 || !server.mayInteract(player, target) || !server.mayInteract(player, assembler)
-                || !server.getBlockState(target).isAir() || !server.getBlockState(assembler).isAir()
+                || !isEmptyRecoveryCell(server.getBlockState(target)) || !isEmptyRecoveryCell(server.getBlockState(assembler))
                 || !server.getEntities(this, new AABB(target), e -> e.isAlive() && !e.isSpectator()).isEmpty()
                 || !server.getEntities(this, new AABB(assembler), e -> e.isAlive() && !e.isSpectator()).isEmpty()) {
             player.displayClientMessage(Component.translatable("message.spacecraft.recovery_blocked"), true);
@@ -434,6 +466,7 @@ public class PhysicsBoxEntity extends Entity {
             return false;
         }
         closeChestViewers();
+        releaseMovingLight();
         boolean placedBlock = false, placedExtra = false;
         BlockState extraState = extra == null ? null : ChestSnapshot.partnerState(carried);
         try {
@@ -492,7 +525,7 @@ public class PhysicsBoxEntity extends Entity {
 
     @Override
     public void remove(RemovalReason reason) {
-        if (!level().isClientSide) closeChestViewers();
+        if (!level().isClientSide) { closeChestViewers(); releaseMovingLight(); }
         if (!level().isClientSide && physicsHandle != 0) {
             try { RapierNative.destroyBoxWorld(physicsHandle); }
             catch (Exception | LinkageError error) { LOGGER.error("Could not release physics box", error); }

@@ -161,6 +161,7 @@ jobs:
           }
           grep -q 'SPACECRAFT_MOVING_CHEST_MENU_PASSED' gametest.log
           grep -q 'SPACECRAFT_MOVING_LIGHT_PASSED' gametest.log
+          test "$(grep -c 'SPACECRAFT_MOVING_DOOR_PASSED' gametest.log)" -ge 2
           test "$(grep -c 'SPACECRAFT_DOUBLE_CHEST_PASSED' gametest.log)" -ge 4
           test "$(grep -c 'SPACECRAFT_MOVING_FURNACE_PASSED' gametest.log)" -ge 3
           grep -Eq 'All [1-9][0-9]* required tests passed' gametest.log

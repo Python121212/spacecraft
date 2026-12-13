@@ -4,6 +4,7 @@ import com.example.spacecraft.Spacecraft;
 import com.example.spacecraft.block.PhysicsAssemblerBlock;
 import com.example.spacecraft.block.ChestSnapshot;
 import com.example.spacecraft.block.FurnaceSnapshot;
+import com.example.spacecraft.block.DoorSnapshot;
 import net.minecraft.nbt.CompoundTag;
 import com.example.spacecraft.entity.PhysicsBoxEntity;
 import com.mojang.logging.LogUtils;
@@ -116,8 +117,10 @@ public final class AssemblerNetwork {
             player.displayClientMessage(Component.translatable("message.spacecraft.assembly_unsupported"), true);
             return;
         }
-        BlockPos extra = ChestSnapshot.isDouble(carried) ? ChestSnapshot.partnerPos(target, carried) : null;
-        BlockState extraState = extra == null ? null : ChestSnapshot.partnerState(carried);
+        BlockPos extra = ChestSnapshot.isDouble(carried) ? ChestSnapshot.partnerPos(target, carried)
+            : DoorSnapshot.isDoor(carried) ? target.relative(DoorSnapshot.partnerDirection(carried)) : null;
+        BlockState extraState = extra == null ? null : ChestSnapshot.isDouble(carried)
+            ? ChestSnapshot.partnerState(carried) : DoorSnapshot.partnerState(carried);
         if (extra != null && (!level.mayInteract(player, extra) || extra.equals(pos)
                 || !level.getEntities((net.minecraft.world.entity.Entity) null, new AABB(extra), e -> e.isAlive() && !e.isSpectator()).isEmpty())) {
             player.displayClientMessage(Component.translatable("message.spacecraft.assembly_unsupported"), true);
@@ -147,11 +150,13 @@ public final class AssemblerNetwork {
                 throw new IllegalStateException("Source blocks changed");
             removedAssembler = level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
             if (!removedAssembler) throw new IllegalStateException("Could not remove assembler");
+            if (!level.getBlockState(target).equals(carried) || (extra != null && !level.getBlockState(extra).equals(extraState)))
+                throw new IllegalStateException("Source blocks changed after removing assembler");
             if (chestData != null) {
                 ChestSnapshot.detach(level, target);
                 chestDetached = true;
             }
-            if (extra != null) {
+            if (extra != null && ChestSnapshot.isDouble(carried)) {
                 ChestSnapshot.detach(level, extra);
                 extraDetached = true;
             }
@@ -202,7 +207,7 @@ public final class AssemblerNetwork {
         if (!BuiltInRegistries.BLOCK.getKey(block).getNamespace().equals("minecraft") || state.isAir()
             || !state.getFluidState().isEmpty() || state.getDestroySpeed(level, pos) < 0
             || !state.canSurvive(level, pos) || state.getCollisionShape(level, pos).isEmpty()) return false;
-        if (singleChest || FurnaceSnapshot.canTake(level, pos, state)) return true;
+        if (singleChest || FurnaceSnapshot.canTake(level, pos, state) || DoorSnapshot.canTake(level, pos, state)) return true;
         return knownType && !state.hasBlockEntity() && level.getBlockEntity(pos) == null
             && state.getRenderShape() == RenderShape.MODEL;
     }

@@ -47,6 +47,7 @@ public final class RapierNative {
     public static native long createVoxelBoxWorld(double[] terrainBoxes, double[] baseBoxes, double[] attachedBoxes);
     public static native double[] stepBoxWorld(long handle);
     public static native void destroyBoxWorld(long handle);
+    public static native void updateBodyShapes(long handle, double[] baseBoxes);
     public static native void updateBoxTerrain(long handle, double[] terrainBoxes);
     public static native void impulseBoxWorld(long handle, double ix, double iy, double iz, double px, double py, double pz);
 

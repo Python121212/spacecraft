@@ -5,6 +5,8 @@ import com.example.spacecraft.Spacecraft;
 import com.example.spacecraft.block.PhysicsAssemblerBlock;
 import com.example.spacecraft.block.ChestSnapshot;
 import com.example.spacecraft.block.FurnaceSnapshot;
+import com.example.spacecraft.block.DoorSnapshot;
+import net.minecraft.world.level.block.DoorBlock;
 import com.example.spacecraft.block.MovingLightBlock;
 import com.example.spacecraft.block.MovingLightBlockEntity;
 import net.minecraft.world.level.block.AbstractFurnaceBlock;
@@ -100,7 +102,8 @@ public class PhysicsBoxEntity extends Entity {
         entityData.set(ASSEMBLER_FACING, facing.get3DDataValue());
         ignoredTarget = target.immutable();
         ignoredAssembler = assembler.immutable();
-        ignoredExtra = ChestSnapshot.isDouble(carried) ? ChestSnapshot.partnerPos(target, carried) : null;
+        ignoredExtra = ChestSnapshot.isDouble(carried) ? ChestSnapshot.partnerPos(target, carried)
+            : DoorSnapshot.isDoor(carried) ? target.relative(DoorSnapshot.partnerDirection(carried)) : null;
     }
 
     public void setCarriedBlockEntityData(CompoundTag tag) { carriedBlockEntityData = tag == null ? null : tag.copy(); movingChest = null; movingFurnace = null; }
@@ -108,7 +111,10 @@ public class PhysicsBoxEntity extends Entity {
     public CompoundTag carriedBlockEntityData() { return carriedBlockEntityData == null ? null : carriedBlockEntityData.copy(); }
 
     public boolean hasDoubleChest() { return ChestSnapshot.isDouble(carriedBlock()); }
-    public Direction extraChestDirection() { return hasDoubleChest() ? net.minecraft.world.level.block.ChestBlock.getConnectedDirection(carriedBlock()) : Direction.UP; }
+    public boolean hasExtraPart() { return hasDoubleChest() || DoorSnapshot.isDoor(carriedBlock()); }
+    public Direction extraPartDirection() { return hasDoubleChest() ? net.minecraft.world.level.block.ChestBlock.getConnectedDirection(carriedBlock())
+        : DoorSnapshot.isDoor(carriedBlock()) ? DoorSnapshot.partnerDirection(carriedBlock()) : Direction.UP; }
+    public BlockState extraPartState() { return hasDoubleChest() ? ChestSnapshot.partnerState(carriedBlock()) : DoorSnapshot.partnerState(carriedBlock()); }
     public void setExtraChestData(CompoundTag tag) { extraChestData = tag == null ? null : tag.copy(); movingChest = null; }
     void updateExtraChestData(CompoundTag tag) { extraChestData = tag.copy(); }
     public CompoundTag extraChestData() { return extraChestData == null ? null : extraChestData.copy(); }
@@ -140,9 +146,9 @@ public class PhysicsBoxEntity extends Entity {
         BlockPos pos = BlockPos.containing(getX(), getY() + 0.5, getZ());
         List<Double> boxes = new ArrayList<>();
         addCollisionBoxes(boxes, carriedBlock(), pos, 0, 0, 0);
-        if (hasDoubleChest()) {
-            Direction d = extraChestDirection();
-            addCollisionBoxes(boxes, ChestSnapshot.partnerState(carriedBlock()), pos.relative(d), d.getStepX(), d.getStepY(), d.getStepZ());
+        if (hasExtraPart()) {
+            Direction d = extraPartDirection();
+            addCollisionBoxes(boxes, extraPartState(), pos.relative(d), d.getStepX(), d.getStepY(), d.getStepZ());
         }
         double[] result = new double[boxes.size()];
         for (int i = 0; i < result.length; i++) result[i] = boxes.get(i);
@@ -281,9 +287,9 @@ public class PhysicsBoxEntity extends Entity {
     private void updateAssemblyBounds() {
         if (!isAssembled()) return;
         Direction direction = assemblerFacing();
-        Direction extra = extraChestDirection();
+        Direction extra = extraPartDirection();
         double[] b = AssemblyBounds.rotated(direction.getStepX(), direction.getStepY(), direction.getStepZ(),
-            extra.getStepX(), extra.getStepY(), extra.getStepZ(), hasDoubleChest(), qx(), qy(), qz(), qw());
+            extra.getStepX(), extra.getStepY(), extra.getStepZ(), hasExtraPart(), qx(), qy(), qz(), qw());
         double x = getX(), y = getY() + 0.5, z = getZ();
         setBoundingBox(new AABB(x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]));
     }
@@ -342,11 +348,39 @@ public class PhysicsBoxEntity extends Entity {
             if (!level().isClientSide && player instanceof ServerPlayer serverPlayer) openCarriedChest(serverPlayer);
             return InteractionResult.sidedSuccess(level().isClientSide);
         }
+        if (DoorSnapshot.isDoor(carriedBlock()) && isAimingAtPart(player, false)) {
+            if (!level().isClientSide && player instanceof ServerPlayer serverPlayer) toggleCarriedDoor(serverPlayer);
+            return InteractionResult.sidedSuccess(level().isClientSide);
+        }
         if (FurnaceSnapshot.isFurnace(carriedBlock()) && isAimingAtPart(player, false)) {
             if (!level().isClientSide && player instanceof ServerPlayer serverPlayer) openCarriedFurnace(serverPlayer);
             return InteractionResult.sidedSuccess(level().isClientSide);
         }
         return InteractionResult.PASS;
+    }
+
+    /** Change both the displayed door and its Rapier collision shape without resetting its pose. */
+    public boolean toggleCarriedDoor(ServerPlayer player) {
+        if (!(level() instanceof ServerLevel server) || !isAssembled() || isRemoved() || physicsFaulted
+            || !DoorSnapshot.isDoor(carriedBlock()) || player.level() != server || !player.isAlive() || player.isSpectator()
+            || player.distanceToSqr(this) > 64 || !server.mayInteract(player, blockPosition())) return false;
+        DoorBlock door = (DoorBlock) carriedBlock().getBlock();
+        if (!door.type().canOpenByHand()) return false;
+        BlockState old = carriedBlock();
+        try {
+            initializePhysics();
+            BlockState next = old.cycle(DoorBlock.OPEN);
+            entityData.set(CARRIED_BLOCK, next);
+            RapierNative.updateBodyShapes(physicsHandle, carriedCollisionBoxes());
+            server.playSound(null, blockPosition(), next.getValue(DoorBlock.OPEN) ? door.type().doorOpen() : door.type().doorClose(),
+                net.minecraft.sounds.SoundSource.BLOCKS, 1.0F, 1.0F);
+            return true;
+        } catch (Exception | LinkageError error) {
+            entityData.set(CARRIED_BLOCK, old);
+            LOGGER.error("Could not update moving door collision", error);
+            stopPhysics();
+            return false;
+        }
     }
 
     public void setFurnaceLit(boolean lit) {
@@ -392,7 +426,7 @@ public class PhysicsBoxEntity extends Entity {
             ChestBlockEntity partner = null;
             if (hasDoubleChest()) {
                 if (extraChestData == null) throw new IllegalStateException("Missing other chest half");
-                BlockPos otherPos = blockPosition().relative(extraChestDirection());
+                BlockPos otherPos = blockPosition().relative(extraPartDirection());
                 BlockEntity second = BlockEntity.loadStatic(otherPos, ChestSnapshot.partnerState(carriedBlock()), extraChestData.copy());
                 if (!(second instanceof ChestBlockEntity other)) throw new IllegalStateException("Invalid other chest half");
                 partner = other;
@@ -437,7 +471,7 @@ public class PhysicsBoxEntity extends Entity {
         if (!isAssembled() || level().isClientSide || !(level() instanceof ServerLevel server)) return false;
         BlockPos target = BlockPos.containing(getX(), getY() + 0.5, getZ());
         BlockPos assembler = target.relative(assemblerFacing());
-        BlockPos extra = hasDoubleChest() ? target.relative(extraChestDirection()) : null;
+        BlockPos extra = hasExtraPart() ? target.relative(extraPartDirection()) : null;
         if (extra != null && (extra.equals(assembler) || !server.hasChunkAt(extra) || !server.mayInteract(player, extra)
                 || !isEmptyRecoveryCell(server.getBlockState(extra))
                 || !server.getEntities(this, new AABB(extra), e -> e.isAlive() && !e.isSpectator()).isEmpty())) {
@@ -457,18 +491,19 @@ public class PhysicsBoxEntity extends Entity {
         BlockState carried = carriedBlock();
         boolean chest = ChestSnapshot.isChest(carried);
         boolean furnace = FurnaceSnapshot.isFurnace(carried);
+        boolean door = DoorSnapshot.isDoor(carried);
         if (carried.isAir() || (!chest && !furnace && carried.hasBlockEntity()) || !carried.getFluidState().isEmpty()
                 || (chest && (carriedBlockEntityData == null || !ChestSnapshot.canPlace(server, target, carried)))
-                || (extra != null && extraChestData == null)
+                || (hasDoubleChest() && extraChestData == null)
                 || (furnace && carriedBlockEntityData == null)
-                || !carried.canSurvive(server, target)) {
+                || (door ? !DoorSnapshot.canPlace(server, target, carried) : !carried.canSurvive(server, target))) {
             player.displayClientMessage(Component.translatable("message.spacecraft.recovery_blocked"), true);
             return false;
         }
         closeChestViewers();
         releaseMovingLight();
         boolean placedBlock = false, placedExtra = false;
-        BlockState extraState = extra == null ? null : ChestSnapshot.partnerState(carried);
+        BlockState extraState = extra == null ? null : extraPartState();
         try {
             placedBlock = server.setBlock(target, carried, extra == null ? 3 : 18);
             if (!placedBlock || !server.getBlockState(target).equals(carried)) {
@@ -479,7 +514,7 @@ public class PhysicsBoxEntity extends Entity {
                 if (!placedExtra || !server.getBlockState(extra).equals(extraState)) throw new IllegalStateException("Could not restore chest partner");
             }
             if (chest) ChestSnapshot.restoreData(server, target, carried, carriedBlockEntityData);
-            if (extra != null) ChestSnapshot.restoreData(server, extra, extraState, extraChestData);
+            if (hasDoubleChest()) ChestSnapshot.restoreData(server, extra, extraState, extraChestData);
             if (furnace) FurnaceSnapshot.restoreData(server, target, carried, carriedBlockEntityData);
             if (!server.setBlock(assembler, assemblerState, 3)
                     || !server.getBlockState(target).equals(carried)
@@ -494,7 +529,7 @@ public class PhysicsBoxEntity extends Entity {
         } catch (Exception error) {
             if (server.getBlockState(assembler).equals(assemblerState)) server.setBlock(assembler, Blocks.AIR.defaultBlockState(), 3);
             if (placedExtra && server.getBlockState(extra).equals(extraState)) {
-                ChestSnapshot.detach(server, extra);
+                if (hasDoubleChest()) ChestSnapshot.detach(server, extra);
                 server.setBlock(extra, Blocks.AIR.defaultBlockState(), 18);
             }
             if (placedBlock && server.getBlockState(target).equals(carried)) {

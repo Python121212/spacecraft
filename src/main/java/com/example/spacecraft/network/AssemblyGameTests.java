@@ -29,6 +29,49 @@ public class AssemblyGameTests {
     public static void trappedChestRoundTrip(GameTestHelper h) { chestRoundTrip(h, true); }
 
     @GameTest(template = "empty", timeoutTicks = 100)
+    public static void movingDoorLower(GameTestHelper h) { movingDoor(h, false); }
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void movingDoorUpper(GameTestHelper h) { movingDoor(h, true); }
+
+    private static void movingDoor(GameTestHelper h, boolean upper) {
+        var level = h.getLevel();
+        var lower = h.absolutePos(new BlockPos(2, 2, 2));
+        var target = upper ? lower.above() : lower;
+        var assembler = target.east();
+        var state = Blocks.OAK_DOOR.defaultBlockState().setValue(net.minecraft.world.level.block.DoorBlock.FACING, net.minecraft.core.Direction.NORTH);
+        var top = state.setValue(net.minecraft.world.level.block.DoorBlock.HALF, net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER);
+        level.setBlock(lower.below(), Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(lower, state, 18);
+        level.setBlock(lower.above(), top, 18);
+        level.setBlock(assembler, Spacecraft.PHYSICS_ASSEMBLER.get().defaultBlockState()
+            .setValue(com.example.spacecraft.block.PhysicsAssemblerBlock.FACING, net.minecraft.core.Direction.EAST), 3);
+        var player = FakePlayerFactory.getMinecraft(level);
+        player.moveTo(lower.getX() + 4, lower.getY(), lower.getZ() + 4, 0, 0);
+        AssemblerNetwork.assemble(player, assembler, level.getBlockState(assembler));
+        if (!level.getBlockState(lower).isAir() || !level.getBlockState(lower.above()).isAir()) throw new AssertionError("Door was not assembled");
+        var entities = level.getEntitiesOfClass(PhysicsBoxEntity.class, new AABB(lower).inflate(2));
+        if (entities.size() != 1) throw new AssertionError("Door assembly missing");
+        var box = entities.get(0);
+        if (!box.toggleCarriedDoor(player) || !box.carriedBlock().getValue(net.minecraft.world.level.block.DoorBlock.OPEN))
+            throw new AssertionError("Door did not open");
+        if (!box.toggleCarriedDoor(player) || box.carriedBlock().getValue(net.minecraft.world.level.block.DoorBlock.OPEN))
+            throw new AssertionError("Door did not close");
+        if (!box.toggleCarriedDoor(player)) throw new AssertionError("Door did not reopen");
+        var saved = box.saveWithoutId(new CompoundTag());
+        box.discard();
+        var loaded = Spacecraft.PHYSICS_BOX.get().create(level);
+        if (loaded == null) throw new AssertionError("Could not reload door");
+        loaded.load(saved);
+        if (!loaded.tryRecover(player)) throw new AssertionError("Door did not recover");
+        var bottom = level.getBlockState(lower); var above = level.getBlockState(lower.above());
+        if (!bottom.is(Blocks.OAK_DOOR) || !above.is(Blocks.OAK_DOOR)
+            || !bottom.getValue(net.minecraft.world.level.block.DoorBlock.OPEN) || !above.getValue(net.minecraft.world.level.block.DoorBlock.OPEN))
+            throw new AssertionError("Door state was not restored");
+        System.out.println("SPACECRAFT_MOVING_DOOR_PASSED");
+        h.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
     public static void movingLight(GameTestHelper h) {
         var level = h.getLevel();
         var pos = h.absolutePos(new BlockPos(2, 2, 2));

@@ -42,7 +42,7 @@ public class PhysicsBoxRenderer extends EntityRenderer<PhysicsBoxEntity> {
                 Minecraft.getInstance().getBlockEntityRenderDispatcher().renderItem(preview, pose, buffers, light, OverlayTexture.NO_OVERLAY);
             }
             if (entity.hasDoubleChest()) {
-                var direction = entity.extraChestDirection();
+                var direction = entity.extraPartDirection();
                 var state = ChestSnapshot.partnerState(entity.carriedBlock());
                 var partner = ((EntityBlock) state.getBlock()).newBlockEntity(entity.blockPosition().relative(direction), state);
                 if (partner != null) {
@@ -55,6 +55,13 @@ public class PhysicsBoxRenderer extends EntityRenderer<PhysicsBoxEntity> {
             }
         } else {
             context.getBlockRenderDispatcher().renderSingleBlock(entity.carriedBlock(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
+            if (entity.hasExtraPart()) {
+                var direction = entity.extraPartDirection();
+                pose.pushPose();
+                pose.translate(direction.getStepX(), direction.getStepY(), direction.getStepZ());
+                context.getBlockRenderDispatcher().renderSingleBlock(entity.extraPartState(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
+                pose.popPose();
+            }
         }
         if (entity.isAssembled()) {
             var direction = entity.assemblerFacing();

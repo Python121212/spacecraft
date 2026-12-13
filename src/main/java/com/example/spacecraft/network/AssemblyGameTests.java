@@ -62,9 +62,12 @@ public class AssemblyGameTests {
         player.moveTo(box.getX(), pos.getY()+2, box.getZ(), 0, 0);
         player.move(net.minecraft.world.entity.MoverType.SELF, new net.minecraft.world.phys.Vec3(0, -2, 0));
         if (Math.abs(player.getY() - (pos.getY()+0.5)) > 1e-5) throw new AssertionError("Player did not land on slab");
+        float stepHeight = player.maxUpStep();
+        player.setMaxUpStep(0);
         player.moveTo(box.getX()-1.5, pos.getY()+0.1, box.getZ(), 0, 0);
         player.move(net.minecraft.world.entity.MoverType.SELF, new net.minecraft.world.phys.Vec3(2, 0, 0));
-        if (player.getX() > box.getX()-0.5) throw new AssertionError("Player walked through side");
+        if (player.getX() > box.getX()-0.5) throw new AssertionError("Player walked through side: " + player.getX());
+        player.setMaxUpStep(stepHeight);
         player.moveTo(pos.getX()+4, pos.getY(), pos.getZ()+4, 0, 0);
         if (!box.tryRecover(player) || !level.getBlockState(pos).is(Blocks.STONE_SLAB))
             throw new AssertionError("Recovery blocked by own collision parts");

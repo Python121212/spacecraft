@@ -17,7 +17,7 @@ with path.open('wb') as log:
         while time.monotonic() < deadline:
             log.flush()
             text = path.read_text(errors='replace')
-            if 'SPACECRAFT_INTEGRATION_RESULT' in text:
+            if 'SPACECRAFT_INTEGRATION_ASSEMBLED_RESULT' in text:
                 passed = True
                 break
             if process.poll() is not None:
@@ -40,10 +40,17 @@ if not passed:
         print('::notice::' + line[:500].replace('%', '%25').replace('\r', '%0D'))
     print('::error::Integrated-client rider diagnostic did not complete')
     sys.exit(1)
-result = next(line for line in path.read_text(errors='replace').splitlines() if 'SPACECRAFT_INTEGRATION_RESULT' in line)
-print('::notice::' + result.replace('%', '%25'))
-rotation = float(re.search(r'rotation=([0-9.Ee+-]+)', result).group(1))
-sent = int(re.search(r'sent=([0-9]+)', result).group(1))
-if rotation < 0.05 or sent < 3:
-    print('::error::Diagnostic did not establish both rider packets and body rotation')
-    sys.exit(1)
+lines = path.read_text(errors='replace').splitlines()
+for marker in ('SPACECRAFT_INTEGRATION_RESULT', 'SPACECRAFT_INTEGRATION_ASSEMBLED_RESULT'):
+    matches = [line for line in lines if marker in line]
+    if not matches:
+        print('::error::Missing integrated-client result: ' + marker)
+        sys.exit(1)
+    result = matches[-1]
+    print('::notice::' + result.replace('%', '%25'))
+    rotation = float(re.search(r'rotation=([0-9.Ee+-]+)', result).group(1))
+    sent = int(re.search(r'sent=([0-9]+)', result).group(1))
+    support = int(re.search(r'support=(-?[0-9]+)', result).group(1))
+    if rotation < 0.05 or sent < 3 or support < 0:
+        print('::error::Diagnostic did not establish support, rider packets and body rotation for ' + marker)
+        sys.exit(1)

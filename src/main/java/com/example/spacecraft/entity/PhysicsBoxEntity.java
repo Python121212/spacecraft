@@ -407,7 +407,7 @@ public class PhysicsBoxEntity extends Entity {
                 try { rider.move(MoverType.SELF, new Vec3(delta[0], delta[1], delta[2])); }
                 finally { suppressCollisionParts = false; }
                 AABB movedFeet = rider.getBoundingBox(), top = next[support];
-                if (wasGrounded && Math.abs(movedFeet.minY - top.maxY) < 0.02
+                if (wasGrounded && Math.abs(movedFeet.minY - top.maxY) < 0.05
                         && movedFeet.maxX > top.minX && movedFeet.minX < top.maxX
                         && movedFeet.maxZ > top.minZ && movedFeet.minZ < top.maxZ) {
                     rider.setOnGround(true);

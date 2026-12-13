@@ -11,7 +11,11 @@ public final class AssemblyCollisionPart extends PartEntity<PhysicsBoxEntity> {
     void setShape(AABB box) {
         active = true;
         setPos((box.minX + box.maxX) * 0.5, box.minY, (box.minZ + box.maxZ) * 0.5);
-        setBoundingBox(box);
+        // Client entity positions are quantized and arrive later than the server's physics pose.
+        // Leave a small headroom on the server so normal client-side walking on top is not
+        // mistaken for moving into a new collider and forcibly rolled back.
+        double headroom = level().isClientSide ? 0.0 : Math.min(1.0 / 32.0, (box.maxY - box.minY) * 0.25);
+        setBoundingBox(new AABB(box.minX, box.minY, box.minZ, box.maxX, box.maxY - headroom, box.maxZ));
     }
     void disableShape() { active = false; setBoundingBox(new AABB(0, 0, 0, 0, 0, 0)); }
     @Override public boolean canBeCollidedWith() { return active && !getParent().isRemoved() && !getParent().collisionPartsSuppressed(); }

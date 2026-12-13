@@ -46,7 +46,7 @@ public class AssemblyGameTests {
         stand.moveTo(pos.getX()+0.5, pos.getY()+2.0, pos.getZ()+0.5, 0, 0);
         level.addFreshEntity(stand);
         stand.move(net.minecraft.world.entity.MoverType.SELF, new net.minecraft.world.phys.Vec3(0, -2, 0));
-        if (Math.abs(stand.getY() - (pos.getY()+0.5)) > 1e-5) throw new AssertionError("Rider did not land on slab: " + stand.getY());
+        if (Math.abs(stand.getY() - (pos.getY()+0.5-1.0/32.0)) > 1e-5) throw new AssertionError("Rider did not land on slab: " + stand.getY());
         if (!stand.onGround()) throw new AssertionError("Landing did not set onGround");
         refreshCollision(box, true);
         if (!stand.onGround()) throw new AssertionError("Stationary platform cleared onGround");
@@ -74,7 +74,7 @@ public class AssemblyGameTests {
         var player = FakePlayerFactory.getMinecraft(level);
         player.moveTo(box.getX(), pos.getY()+2, box.getZ(), 0, 0);
         player.move(net.minecraft.world.entity.MoverType.SELF, new net.minecraft.world.phys.Vec3(0, -2, 0));
-        if (Math.abs(player.getY() - (pos.getY()+0.5)) > 1e-5) throw new AssertionError("Player did not land on slab");
+        if (Math.abs(player.getY() - (pos.getY()+0.5-1.0/32.0)) > 1e-5) throw new AssertionError("Player did not land on slab");
         float stepHeight = player.maxUpStep();
         player.setMaxUpStep(0);
         player.moveTo(box.getX()-1.5, pos.getY()+0.1, box.getZ(), 0, 0);
@@ -85,6 +85,43 @@ public class AssemblyGameTests {
         if (!box.tryRecover(player) || !level.getBlockState(pos).is(Blocks.STONE_SLAB))
             throw new AssertionError("Recovery blocked by own collision parts");
         System.out.println("SPACECRAFT_RIDER_COLLISION_PASSED");
+        h.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void walkingDoesNotTriggerPositionCorrection(GameTestHelper h) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(2, 3, 2));
+        var box = Spacecraft.PHYSICS_BOX.get().create(level);
+        if (box == null) throw new AssertionError("Box creation failed");
+        // Server is 0.002 blocks ahead of the client's last received position.
+        box.moveTo(pos.getX()+0.5, pos.getY()+0.002, pos.getZ()+0.5, 0, 0);
+        box.configureAssembly(net.minecraft.core.Direction.EAST, pos, pos.east(), Blocks.STONE_SLAB.defaultBlockState());
+        level.addFreshEntity(box);
+        refreshCollision(box, false);
+        var player = FakePlayerFactory.getMinecraft(level);
+        double y = pos.getY()+0.5, z = pos.getZ()+0.5;
+        player.moveTo(pos.getX()-0.4, y, z, 0, 0);
+        var old = player.getBoundingBox();
+        var listener = new net.minecraft.server.network.ServerGamePacketListenerImpl(level.getServer(),
+            new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND), player);
+        try {
+            var check = net.minecraft.server.network.ServerGamePacketListenerImpl.class.getDeclaredMethod(
+                "isPlayerCollidingWithAnythingNew", net.minecraft.world.level.LevelReader.class, AABB.class,
+                double.class, double.class, double.class);
+            check.setAccessible(true);
+            boolean rejected = (boolean) check.invoke(listener, level, old, pos.getX()+0.3, y, z);
+            if (rejected) throw new AssertionError("Walking onto a slightly desynchronized platform would be rolled back");
+            // The safety margin must not disable ordinary block collision validation.
+            level.setBlock(pos.west().above(), Blocks.STONE.defaultBlockState(), 3);
+            player.moveTo(pos.getX()-1.5, y, z, 0, 0);
+            old = player.getBoundingBox();
+            rejected = (boolean) check.invoke(listener, level, old, pos.getX()-0.7, y, z);
+            if (!rejected) throw new AssertionError("Wall collision would not be validated");
+            level.removeBlock(pos.west().above(), false);
+        } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+        box.discard();
+        System.out.println("SPACECRAFT_WALK_CORRECTION_PASSED");
         h.succeed();
     }
 

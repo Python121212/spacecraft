@@ -128,8 +128,6 @@ jobs:
           java -cp gesture-test AssemblyBoundsTest
           javac -d gesture-test src/main/java/com/example/spacecraft/entity/AssemblyHitTest.java tests/AssemblyHitTestTest.java
           java -cp gesture-test AssemblyHitTestTest
-          javac -d gesture-test src/main/java/com/example/spacecraft/block/AssemblyBlockPolicy.java tests/AssemblyBlockPolicyTest.java
-          java -cp gesture-test AssemblyBlockPolicyTest
       - uses: gradle/actions/setup-gradle@v4
       - name: Build reobfuscated mod
         shell: bash

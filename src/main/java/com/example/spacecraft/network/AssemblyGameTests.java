@@ -2,9 +2,10 @@ package com.example.spacecraft.network;
 
 import com.example.spacecraft.Spacecraft;
 import com.example.spacecraft.block.ChestSnapshot;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import com.example.spacecraft.entity.PhysicsBoxEntity;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -22,15 +23,22 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public class AssemblyGameTests {
     @GameTest(template = "empty", timeoutTicks = 100)
-    public static void chestRoundTrip(GameTestHelper h) {
+    public static void chestRoundTrip(GameTestHelper h) { chestRoundTrip(h, false); }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void trappedChestRoundTrip(GameTestHelper h) { chestRoundTrip(h, true); }
+
+    private static void chestRoundTrip(GameTestHelper h, boolean trapped) {
         var level = h.getLevel();
         var rel = new BlockPos(2, 2, 2);
         var chestPos = h.absolutePos(rel);
         var assemblerPos = chestPos.above();
         h.setBlock(2, 1, 2, Blocks.STONE);
-        h.setBlock(rel, Blocks.CHEST);
+        h.setBlock(rel, trapped ? Blocks.TRAPPED_CHEST : Blocks.CHEST);
         h.setBlock(rel.above(), Spacecraft.PHYSICS_ASSEMBLER.get());
         var chest = (ChestBlockEntity) level.getBlockEntity(chestPos);
+        if (ChestSnapshot.canTake(level, chestPos, chest.getBlockState().setValue(ChestBlock.TYPE, ChestType.LEFT)))
+            throw new AssertionError("Double chest half must be rejected");
         chest.setItem(0, new ItemStack(Items.DIAMOND, 17));
         chest.setItem(13, new ItemStack(Items.APPLE, 6));
         chest.setChanged();
@@ -54,6 +62,8 @@ public class AssemblyGameTests {
         if (reloaded.carriedBlockEntityData() == null) throw new AssertionError("Blocked recovery lost chest data");
         level.setBlock(assemblerPos, Blocks.AIR.defaultBlockState(), 3);
         if (!reloaded.tryRecover(player)) throw new AssertionError("Recovery failed");
+        if (!level.getBlockState(chestPos).is(trapped ? Blocks.TRAPPED_CHEST : Blocks.CHEST))
+            throw new AssertionError("Chest type changed during round trip");
         var restored = level.getBlockEntity(chestPos);
         if (!(restored instanceof ChestBlockEntity c)) throw new AssertionError("Chest block entity missing");
         if (!c.getItem(0).is(Items.DIAMOND) || c.getItem(0).getCount() != 17

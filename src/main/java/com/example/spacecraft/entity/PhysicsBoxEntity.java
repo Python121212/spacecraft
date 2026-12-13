@@ -1,6 +1,7 @@
 package com.example.spacecraft.entity;
 
 import com.example.spacecraft.physics.RapierNative;
+import com.example.spacecraft.network.RiderDiagnostics;
 import com.example.spacecraft.Spacecraft;
 import com.example.spacecraft.block.PhysicsAssemblerBlock;
 import com.example.spacecraft.block.ChestSnapshot;
@@ -492,12 +493,20 @@ public class PhysicsBoxEntity extends Entity {
         try {
             player.connection.handleMovePlayer(new net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.PosRot(
                 target.x, target.y, target.z, yaw, pitch, true));
+            if (RiderDiagnostics.ENABLED && player.position().distanceToSqr(target) > 1e-6) RiderDiagnostics.CORRECTED.incrementAndGet();
         } finally { suppressCollisionParts = false; }
         return true;
     }
 
     @Override
     public boolean isPickable() { return !isRemoved(); }
+
+    /** Available only to the explicitly enabled disposable-world integration diagnostic. */
+    public void integrationTestImpulse() throws IOException {
+        if (!RiderDiagnostics.ENABLED) throw new IllegalStateException("Integration diagnostic is disabled");
+        initializePhysics();
+        RapierNative.impulseBoxWorld(physicsHandle, 3.0, 0.0, 0.0, 0.0, 0.45, 0.0);
+    }
 
     @Override
     public boolean hurt(DamageSource source, float amount) {

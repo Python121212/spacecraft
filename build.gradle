@@ -33,7 +33,10 @@ minecraft {
                 spacecraft { source sourceSets.main }
             }
         }
-        client { property 'spacecraft.clientSmoke', 'true' }
+        client {
+            property 'spacecraft.clientSmoke', 'true'
+            if (project.hasProperty('rideIntegration')) property 'spacecraft.rideIntegration', 'true'
+        }
         server { args '--nogui' }
         gameTestServer {
             property 'forge.enabledGameTestNamespaces', 'spacecraft'

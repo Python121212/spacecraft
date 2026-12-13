@@ -4,6 +4,6 @@
   "package": "com.example.spacecraft.mixin",
   "compatibilityLevel": "JAVA_17",
   "refmap": "spacecraft.refmap.json",
-  "client": ["LocalPlayerMovementMixin"],
+  "client": ["LocalPlayerMovementMixin", "ClientPositionDiagnosticsMixin"],
   "injectors": { "defaultRequire": 1 }
 }

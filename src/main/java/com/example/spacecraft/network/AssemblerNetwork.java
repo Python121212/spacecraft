@@ -85,6 +85,7 @@ public final class AssemblerNetwork {
                 boolean accepted = found instanceof PhysicsBoxEntity box && box.getUUID().equals(message.uuid)
                     && box.handleRiderMovement(player, new Vec3(message.x, message.y, message.z), message.support, message.offset, message.yaw, message.pitch);
                 if (!accepted && player.isAlive()) {
+                    if (RiderDiagnostics.ENABLED) RiderDiagnostics.REJECTED.incrementAndGet();
                     // Restore authority on stale body IDs, dismount races or invalid/untrusted packets.
                     player.connection.teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
                 }

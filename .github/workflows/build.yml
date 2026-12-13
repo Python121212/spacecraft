@@ -178,6 +178,8 @@ jobs:
           grep -Eq 'All [1-9][0-9]* required tests passed' gametest.log
       - name: Smoke test Forge client mixin
         run: python3 scripts/client_smoke.py
+      - name: Exercise real integrated-client rider
+        run: python3 scripts/client_ride_integration.py
       - name: Check JAR contents
         run: |
           python3 - <<'PY'

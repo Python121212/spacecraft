@@ -243,6 +243,54 @@ public class AssemblyGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 100)
+    public static void tippingRiderVanillaValidation(GameTestHelper h) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(2, 3, 2));
+        var box = Spacecraft.PHYSICS_BOX.get().create(level);
+        if (box == null) throw new AssertionError("Box creation failed");
+        box.moveTo(pos.getX()+0.5, pos.getY(), pos.getZ()+0.5, 0, 0);
+        level.addFreshEntity(box);
+        refreshCollision(box, false);
+        var player = FakePlayerFactory.get(level, new com.mojang.authlib.GameProfile(
+            java.util.UUID.fromString("99de84e3-1851-4f37-b538-e1f3f7ea0a87"), "ValidatedRider"));
+        player.moveTo(pos.getX()+0.5, pos.getY()+1.0, pos.getZ()+0.5, 0, 0);
+        player.setLastSectionPos(net.minecraft.core.SectionPos.of(player));
+        var oldConnection = player.connection;
+        class Receiver extends net.minecraft.server.network.ServerGamePacketListenerImpl {
+            int corrections;
+            Receiver(net.minecraft.server.level.ServerPlayer target) { super(level.getServer(), new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND), target); }
+            @Override public void teleport(double x, double y, double z, float yaw, float pitch) { corrections++; }
+            @Override public void send(net.minecraft.network.protocol.Packet<?> packet) { }
+            @Override public void send(net.minecraft.network.protocol.Packet<?> packet, net.minecraft.network.PacketSendListener listener) { }
+        }
+        var receiver = new Receiver(player);
+        player.connection = receiver;
+        try {
+            receiver.resetPosition();
+            var oldLocal = box.toLocalPosition(player.position());
+            setRoll(box, 45);
+            refreshCollision(box, false);
+            if (!box.handleRiderMovement(player, oldLocal, 0, 0, 0, 0) || receiver.corrections != 0)
+                throw new AssertionError("Vanilla movement validation corrected a tipping rider");
+            if (Math.abs(player.getY() - box.riderSupportHeight(0)) > 1e-5)
+                throw new AssertionError("Vanilla movement handler did not accept the tipped pose");
+            // A real wall must still be enforced by the vanilla handler, even while on the body.
+            setRoll(box, 0);
+            refreshCollision(box, false);
+            player.moveTo(pos.getX()+0.5, pos.getY()+1.0, pos.getZ()+0.5, 0, 0);
+            player.setLastSectionPos(net.minecraft.core.SectionPos.of(player));
+            receiver.resetPosition();
+            level.setBlock(pos.west().above(), Blocks.STONE.defaultBlockState(), 3);
+            var intoWall = box.toLocalPosition(player.position().add(-0.3, 0, 0));
+            if (!box.handleRiderMovement(player, intoWall, 0, 0, 0, 0) || receiver.corrections == 0)
+                throw new AssertionError("Vanilla movement validation failed to reject a wall crossing");
+            level.removeBlock(pos.west().above(), false);
+        } finally { player.connection = oldConnection; box.discard(); }
+        System.out.println("SPACECRAFT_TIPPING_VANILLA_VALIDATION_PASSED");
+        h.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
     public static void chestRoundTrip(GameTestHelper h) { chestRoundTrip(h, false); }
 
     @GameTest(template = "empty", timeoutTicks = 100)

@@ -1,5 +1,6 @@
 """Launch a real Forge client under Xvfb long enough to apply the rider mixin."""
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -37,4 +38,10 @@ if not passed:
             print('::error::' + line.replace('%', '%25').replace('\r', '%0D'))
     print('::error::Integrated-client rider diagnostic did not complete')
     sys.exit(1)
-print(next(line for line in path.read_text(errors='replace').splitlines() if 'SPACECRAFT_INTEGRATION_RESULT' in line))
+result = next(line for line in path.read_text(errors='replace').splitlines() if 'SPACECRAFT_INTEGRATION_RESULT' in line)
+print('::notice::' + result.replace('%', '%25'))
+rotation = float(re.search(r'rotation=([0-9.Ee+-]+)', result).group(1))
+sent = int(re.search(r'sent=([0-9]+)', result).group(1))
+if rotation < 0.05 or sent < 3:
+    print('::error::Diagnostic did not establish both rider packets and body rotation')
+    sys.exit(1)

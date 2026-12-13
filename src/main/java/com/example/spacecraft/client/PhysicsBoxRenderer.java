@@ -41,6 +41,18 @@ public class PhysicsBoxRenderer extends EntityRenderer<PhysicsBoxEntity> {
                 preview.setLevel(entity.level());
                 Minecraft.getInstance().getBlockEntityRenderDispatcher().renderItem(preview, pose, buffers, light, OverlayTexture.NO_OVERLAY);
             }
+            if (entity.hasDoubleChest()) {
+                var direction = entity.extraChestDirection();
+                var state = ChestSnapshot.partnerState(entity.carriedBlock());
+                var partner = ((EntityBlock) state.getBlock()).newBlockEntity(entity.blockPosition().relative(direction), state);
+                if (partner != null) {
+                    partner.setLevel(entity.level());
+                    pose.pushPose();
+                    pose.translate(direction.getStepX(), direction.getStepY(), direction.getStepZ());
+                    Minecraft.getInstance().getBlockEntityRenderDispatcher().renderItem(partner, pose, buffers, light, OverlayTexture.NO_OVERLAY);
+                    pose.popPose();
+                }
+            }
         } else {
             context.getBlockRenderDispatcher().renderSingleBlock(entity.carriedBlock(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
         }

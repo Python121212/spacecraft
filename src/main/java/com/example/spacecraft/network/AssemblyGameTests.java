@@ -28,6 +28,68 @@ public class AssemblyGameTests {
     @GameTest(template = "empty", timeoutTicks = 100)
     public static void trappedChestRoundTrip(GameTestHelper h) { chestRoundTrip(h, true); }
 
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void doubleChestRight(GameTestHelper h) { doubleChestRoundTrip(h, false, ChestType.RIGHT); }
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void doubleChestLeft(GameTestHelper h) { doubleChestRoundTrip(h, false, ChestType.LEFT); }
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void doubleTrappedRight(GameTestHelper h) { doubleChestRoundTrip(h, true, ChestType.RIGHT); }
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void doubleTrappedLeft(GameTestHelper h) { doubleChestRoundTrip(h, true, ChestType.LEFT); }
+
+    private static void doubleChestRoundTrip(GameTestHelper h, boolean trapped, ChestType type) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(2, 2, 2));
+        var assembler = pos.above();
+        var state = (trapped ? Blocks.TRAPPED_CHEST : Blocks.CHEST).defaultBlockState()
+            .setValue(ChestBlock.FACING, net.minecraft.core.Direction.NORTH).setValue(ChestBlock.TYPE, type);
+        var otherPos = ChestSnapshot.partnerPos(pos, state);
+        var otherState = ChestSnapshot.partnerState(state);
+        level.setBlock(pos.below(), Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(otherPos.below(), Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(pos, state, 18);
+        level.setBlock(otherPos, otherState, 18);
+        level.setBlock(assembler, Spacecraft.PHYSICS_ASSEMBLER.get().defaultBlockState(), 3);
+        var chest = (ChestBlockEntity) level.getBlockEntity(pos);
+        var other = (ChestBlockEntity) level.getBlockEntity(otherPos);
+        chest.setItem(0, new ItemStack(Items.DIAMOND, 7));
+        other.setItem(0, new ItemStack(Items.EMERALD, 9));
+        var player = FakePlayerFactory.getMinecraft(level);
+        player.moveTo(pos.getX() + 4, pos.getY(), pos.getZ() + 4, 0, 0);
+        AssemblerNetwork.assemble(player, assembler, level.getBlockState(assembler));
+        if (!level.getBlockState(pos).isAir() || !level.getBlockState(otherPos).isAir()) throw new AssertionError("Double chest not assembled");
+        var entities = level.getEntitiesOfClass(PhysicsBoxEntity.class, new AABB(pos).inflate(2));
+        if (entities.size() != 1) throw new AssertionError("Expected one double chest entity");
+        var original = entities.get(0);
+        if (!original.openCarriedChest(player) || player.containerMenu.slots.size() != 90) throw new AssertionError("Double chest menu did not open");
+        var first = player.containerMenu.getSlot(0).getItem();
+        var second = player.containerMenu.getSlot(27).getItem();
+        if (!(first.is(Items.DIAMOND) && second.is(Items.EMERALD) || first.is(Items.EMERALD) && second.is(Items.DIAMOND)))
+            throw new AssertionError("Double chest contents are missing");
+        player.containerMenu.getSlot(0).set(new ItemStack(Items.GOLD_INGOT, 5));
+        player.containerMenu.getSlot(27).set(new ItemStack(Items.NETHER_STAR, 3));
+        var saved = original.saveWithoutId(new CompoundTag());
+        player.closeContainer();
+        original.discard();
+        var loaded = Spacecraft.PHYSICS_BOX.get().create(level);
+        if (loaded == null) throw new AssertionError("Could not reload double chest");
+        loaded.load(saved);
+        level.setBlock(otherPos, Blocks.STONE.defaultBlockState(), 3);
+        if (loaded.tryRecover(player) || loaded.extraChestData() == null) throw new AssertionError("Blocked restore lost other half");
+        level.setBlock(otherPos, Blocks.AIR.defaultBlockState(), 3);
+        if (!loaded.tryRecover(player)) throw new AssertionError("Double chest restore failed");
+        if (!level.getBlockState(pos).equals(state) || !level.getBlockState(otherPos).equals(otherState)) throw new AssertionError("Chest states changed");
+        var restored = (ChestBlockEntity) level.getBlockEntity(pos);
+        var restoredOther = (ChestBlockEntity) level.getBlockEntity(otherPos);
+        var a = restored.getItem(0); var b = restoredOther.getItem(0);
+        if (!(a.is(Items.GOLD_INGOT) && a.getCount() == 5 && b.is(Items.NETHER_STAR) && b.getCount() == 3
+            || b.is(Items.GOLD_INGOT) && b.getCount() == 5 && a.is(Items.NETHER_STAR) && a.getCount() == 3))
+            throw new AssertionError("Restored double chest contents differ");
+        if (!level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(3)).isEmpty()) throw new AssertionError("Double chest dropped items");
+        System.out.println("SPACECRAFT_DOUBLE_CHEST_PASSED");
+        h.succeed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 400)
     public static void furnaceRoundTrip(GameTestHelper h) { furnaceRoundTrip(h, Blocks.FURNACE, Items.IRON_ORE, Items.IRON_INGOT); }
     @GameTest(template = "empty", timeoutTicks = 400)

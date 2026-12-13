@@ -116,9 +116,16 @@ public final class AssemblerNetwork {
             player.displayClientMessage(Component.translatable("message.spacecraft.assembly_unsupported"), true);
             return;
         }
+        BlockPos extra = ChestSnapshot.isDouble(carried) ? ChestSnapshot.partnerPos(target, carried) : null;
+        BlockState extraState = extra == null ? null : ChestSnapshot.partnerState(carried);
+        if (extra != null && (!level.mayInteract(player, extra) || extra.equals(pos)
+                || !level.getEntities((net.minecraft.world.entity.Entity) null, new AABB(extra), e -> e.isAlive() && !e.isSpectator()).isEmpty())) {
+            player.displayClientMessage(Component.translatable("message.spacecraft.assembly_unsupported"), true);
+            return;
+        }
         PhysicsBoxEntity box = null;
-        boolean removedAssembler = false, removedBlock = false, added = false, chestDetached = false;
-        CompoundTag chestData = null;
+        boolean removedAssembler = false, removedBlock = false, removedExtra = false, added = false, chestDetached = false, extraDetached = false;
+        CompoundTag chestData = null, extraData = null;
         try {
             box = Spacecraft.PHYSICS_BOX.get().create(level);
             if (box == null) throw new IllegalStateException("Could not create assembly");
@@ -128,10 +135,15 @@ public final class AssemblerNetwork {
                 chestData = ChestSnapshot.isChest(carried) ? ChestSnapshot.capture(level, target, carried)
                     : FurnaceSnapshot.capture(level, target, carried);
                 box.setCarriedBlockEntityData(chestData);
+                if (extra != null) {
+                    extraData = ChestSnapshot.captureHalf(level, extra, extraState);
+                    box.setExtraChestData(extraData);
+                }
             }
             // Allocate physics first; failure leaves both original blocks untouched.
             box.initializePhysics();
-            if (!level.getBlockState(pos).equals(assemblerState) || !level.getBlockState(target).equals(carried))
+            if (!level.getBlockState(pos).equals(assemblerState) || !level.getBlockState(target).equals(carried)
+                    || (extra != null && !level.getBlockState(extra).equals(extraState)))
                 throw new IllegalStateException("Source blocks changed");
             removedAssembler = level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
             if (!removedAssembler) throw new IllegalStateException("Could not remove assembler");
@@ -139,8 +151,19 @@ public final class AssemblerNetwork {
                 ChestSnapshot.detach(level, target);
                 chestDetached = true;
             }
-            removedBlock = level.setBlock(target, Blocks.AIR.defaultBlockState(), 3);
+            if (extra != null) {
+                ChestSnapshot.detach(level, extra);
+                extraDetached = true;
+            }
+            // Suppress intermediate neighbor shape updates until both chest halves are removed.
+            removedBlock = level.setBlock(target, Blocks.AIR.defaultBlockState(), extra == null ? 3 : 18);
             if (!removedBlock) throw new IllegalStateException("Could not remove block");
+            if (extra != null) {
+                removedExtra = level.setBlock(extra, Blocks.AIR.defaultBlockState(), 18);
+                if (!removedExtra) throw new IllegalStateException("Could not remove chest partner");
+                level.updateNeighborsAt(target, Blocks.AIR);
+                level.updateNeighborsAt(extra, Blocks.AIR);
+            }
             box.clearIgnoredSources();
             added = level.addFreshEntity(box);
             if (!added) throw new IllegalStateException("Could not add assembly entity");
@@ -150,11 +173,13 @@ public final class AssemblerNetwork {
             LOGGER.error("Could not assemble physics object", error);
             if (!added) {
                 try {
-                    if (removedBlock || level.getBlockState(target).isAir()) level.setBlock(target, carried, 3);
+                    if (removedBlock || level.getBlockState(target).isAir()) level.setBlock(target, carried, extra == null ? 3 : 18);
+                    if (extra != null && (removedExtra || level.getBlockState(extra).isAir())) level.setBlock(extra, extraState, 18);
                     if (chestDetached) {
                         if (ChestSnapshot.isChest(carried)) ChestSnapshot.restoreData(level, target, carried, chestData);
                         else FurnaceSnapshot.restoreData(level, target, carried, chestData);
                     }
+                    if (extraDetached) ChestSnapshot.restoreData(level, extra, extraState, extraData);
                     if (removedAssembler) level.setBlock(pos, assemblerState, 3);
                     if (box != null) box.discard();
                 } catch (Exception rollbackError) {

@@ -384,7 +384,7 @@ public class PhysicsBoxEntity extends Entity {
             for (Entity rider : level().getEntities(this, area.inflate(0.1, 0.25, 0.1), e -> e instanceof net.minecraft.world.entity.LivingEntity && !e.isSpectator() && !e.isPassenger())) {
                 // Players send their own absolute movement to the server. Moving them again on the
                 // server makes its last-good position disagree and causes repeated corrections.
-                if (rider instanceof Player && (!level().isClientSide || !rider.isLocalPlayer())) continue;
+                if (rider instanceof Player player && (!level().isClientSide || !player.isLocalPlayer())) continue;
                 if (level().isClientSide && !(rider instanceof Player)) continue;
                 AABB feet = rider.getBoundingBox();
                 int support = -1;

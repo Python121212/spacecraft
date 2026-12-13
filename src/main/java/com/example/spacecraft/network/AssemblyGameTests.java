@@ -45,8 +45,7 @@ public class AssemblyGameTests {
         h.setBlock(rel, block);
         h.setBlock(rel.above(), Spacecraft.PHYSICS_ASSEMBLER.get());
         var furnace = (net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity) level.getBlockEntity(pos);
-        furnace.setItem(0, new ItemStack(input, 2));
-        furnace.setItem(1, new ItemStack(Items.COAL, 1));
+        furnace.setItem(0, new ItemStack(input, 1));
         var player = FakePlayerFactory.getMinecraft(level);
         player.moveTo(pos.getX() + 3, pos.getY(), pos.getZ() + 3, 0, 0);
         AssemblerNetwork.assemble(player, assemblerPos, level.getBlockState(assemblerPos));
@@ -55,6 +54,12 @@ public class AssemblyGameTests {
         PhysicsBoxEntity box = entities.get(0);
         if (!box.openCarriedFurnace(player)) throw new AssertionError("Moving furnace menu did not open");
         if (!(player.containerMenu instanceof net.minecraft.world.inventory.AbstractFurnaceMenu)) throw new AssertionError("Wrong furnace menu");
+        player.containerMenu.getSlot(0).set(new ItemStack(input, 2));
+        player.containerMenu.getSlot(1).set(new ItemStack(Items.COAL, 1));
+        var afterEdit = net.minecraft.world.level.block.entity.BlockEntity.loadStatic(pos, box.carriedBlock(), box.carriedBlockEntityData());
+        if (!(afterEdit instanceof net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity edited)
+                || edited.getItem(0).getCount() != 2 || !edited.getItem(1).is(Items.COAL))
+            throw new AssertionError("Furnace menu changes not saved");
         player.closeContainer();
         h.runAfterDelay(240, () -> {
             try {

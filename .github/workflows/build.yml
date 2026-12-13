@@ -160,6 +160,7 @@ jobs:
             exit 1
           }
           grep -q 'SPACECRAFT_MOVING_CHEST_MENU_PASSED' gametest.log
+          test "$(grep -c 'SPACECRAFT_MOVING_FURNACE_PASSED' gametest.log)" -ge 3
           grep -Eq 'All [1-9][0-9]* required tests passed' gametest.log
       - name: Check JAR contents
         run: |

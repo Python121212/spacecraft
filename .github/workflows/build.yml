@@ -161,6 +161,8 @@ jobs:
           PY
             exit 1
           }
+          grep -q 'SPACECRAFT_CHEST_ROUND_TRIP_PASSED' gametest.log
+          grep -Eq 'All [1-9][0-9]* required tests passed' gametest.log
       - name: Check JAR contents
         run: |
           python3 - <<'PY'

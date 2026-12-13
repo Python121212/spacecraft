@@ -61,6 +61,7 @@ public class AssemblyGameTests {
             throw new AssertionError("Chest contents changed during round trip");
         if (!level.getEntitiesOfClass(ItemEntity.class, new AABB(chestPos).inflate(2)).isEmpty())
             throw new AssertionError("Recovery dropped or duplicated items");
+        System.out.println("SPACECRAFT_CHEST_ROUND_TRIP_PASSED");
         h.succeed();
     }
 }

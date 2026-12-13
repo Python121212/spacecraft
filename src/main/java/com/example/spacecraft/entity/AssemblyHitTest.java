@@ -7,13 +7,19 @@ public final class AssemblyHitTest {
     /** start and end are relative to the stone centre, in world axes; boxes are local min/max sextuples. */
     public static boolean hitsAssembler(double[] start, double[] end, double[] boxes,
                                         double qx, double qy, double qz, double qw) {
+        return hitsAssembler(start, end, new double[] {-.5, -.5, -.5, .5, .5, .5}, boxes, qx, qy, qz, qw);
+    }
+
+    public static boolean hitsAssembler(double[] start, double[] end, double[] baseBoxes, double[] boxes,
+                                        double qx, double qy, double qz, double qw) {
         double norm = Math.sqrt(qx*qx + qy*qy + qz*qz + qw*qw);
         if (!Double.isFinite(norm) || norm < 1.0e-9) return false;
         // The inverse quaternion transforms the ray from world axes to the entity's local axes.
         qx = -qx/norm; qy = -qy/norm; qz = -qz/norm; qw /= norm;
         double[] a = rotate(start, qx, qy, qz, qw);
         double[] b = rotate(end, qx, qy, qz, qw);
-        double stone = entry(a, b, new double[] {-.5, -.5, -.5, .5, .5, .5}, 0);
+        double stone = Double.POSITIVE_INFINITY;
+        for (int i = 0; i + 5 < baseBoxes.length; i += 6) stone = Math.min(stone, entry(a, b, baseBoxes, i));
         double assembler = Double.POSITIVE_INFINITY;
         for (int i = 0; i + 5 < boxes.length; i += 6) {
             assembler = Math.min(assembler, entry(a, b, boxes, i));

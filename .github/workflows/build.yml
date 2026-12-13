@@ -128,8 +128,6 @@ jobs:
           java -cp gesture-test AssemblyBoundsTest
           javac -d gesture-test src/main/java/com/example/spacecraft/entity/AssemblyHitTest.java tests/AssemblyHitTestTest.java
           java -cp gesture-test AssemblyHitTestTest
-          javac -d gesture-test src/main/java/com/example/spacecraft/block/AssemblyBlockPolicy.java tests/AssemblyBlockPolicyTest.java
-          java -cp gesture-test AssemblyBlockPolicyTest
       - uses: gradle/actions/setup-gradle@v4
       - name: Build reobfuscated mod
         shell: bash
@@ -147,12 +145,28 @@ jobs:
           PY
             exit 1
           }
+      - name: Run Forge GameTests
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew runGameTestServer 2>&1 | tee gametest.log || {
+            python3 - <<'PY'
+          from pathlib import Path
+          lines = Path('gametest.log').read_text(errors='replace').splitlines()
+          for line in lines:
+              if any(x in line.lower() for x in ('error', 'failed', 'exception', 'assertion')):
+                  print('::error::' + line.replace('%', '%25').replace('\r', '%0D'))
+          PY
+            exit 1
+          }
+          grep -q 'SPACECRAFT_CHEST_ROUND_TRIP_PASSED' gametest.log
+          grep -Eq 'All [1-9][0-9]* required tests passed' gametest.log
       - name: Check JAR contents
         run: |
           python3 - <<'PY'
           import json
           from zipfile import ZipFile
-          with ZipFile('build/libs/spacecraft-1.0.11.jar') as jar:
+          with ZipFile('build/libs/spacecraft-1.0.12.jar') as jar:
               names = set(jar.namelist())
               assert 'META-INF/mods.toml' in names
               assert json.loads(jar.read('pack.mcmeta'))['pack']['pack_format'] == 15
@@ -185,7 +199,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: spacecraft-forge-1.20.1
-          path: build/libs/spacecraft-1.0.11.jar
+          path: build/libs/spacecraft-1.0.12.jar
           if-no-files-found: error
 
   release:
@@ -208,9 +222,9 @@ jobs:
           set -euo pipefail
           tag="build-${COMMIT:0:12}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/spacecraft-1.0.11.jar --clobber
+            gh release upload "$tag" dist/spacecraft-1.0.12.jar --clobber
           else
-            gh release create "$tag" dist/spacecraft-1.0.11.jar \
+            gh release create "$tag" dist/spacecraft-1.0.12.jar \
               --target "$COMMIT" --title "Forge 1.20.1 prototype ($tag)" \
-              --notes "通常の立方体ブロックの一部を物理化できる試作。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
+              --notes "階段・ハーフブロック・単体チェストに対応する試作。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
           fi

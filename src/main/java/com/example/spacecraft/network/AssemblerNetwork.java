@@ -2,7 +2,8 @@ package com.example.spacecraft.network;
 
 import com.example.spacecraft.Spacecraft;
 import com.example.spacecraft.block.PhysicsAssemblerBlock;
-import com.example.spacecraft.block.AssemblyBlockPolicy;
+import com.example.spacecraft.block.ChestSnapshot;
+import net.minecraft.nbt.CompoundTag;
 import com.example.spacecraft.entity.PhysicsBoxEntity;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.Direction;
@@ -10,6 +11,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RotatedPillarBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.GlassBlock;
+import net.minecraft.world.level.block.StainedGlassBlock;
+import net.minecraft.world.level.block.DropExperienceBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.phys.AABB;
@@ -33,7 +39,7 @@ import java.util.function.Supplier;
 
 public final class AssemblerNetwork {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final String PROTOCOL = "4";
+    private static final String PROTOCOL = "5";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
         new ResourceLocation(Spacecraft.MOD_ID, "main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
 
@@ -94,7 +100,7 @@ public final class AssemblerNetwork {
             context.setPacketHandled(true);
         }
     }
-    private static void assemble(ServerPlayer player, BlockPos pos, BlockState assemblerState) {
+    static void assemble(ServerPlayer player, BlockPos pos, BlockState assemblerState) {
         var level = player.serverLevel();
         Direction facing = assemblerState.getValue(PhysicsAssemblerBlock.FACING);
         BlockPos target = pos.relative(facing.getOpposite());
@@ -110,18 +116,27 @@ public final class AssemblerNetwork {
             return;
         }
         PhysicsBoxEntity box = null;
-        boolean removedAssembler = false, removedBlock = false, added = false;
+        boolean removedAssembler = false, removedBlock = false, added = false, chestDetached = false;
+        CompoundTag chestData = null;
         try {
             box = Spacecraft.PHYSICS_BOX.get().create(level);
             if (box == null) throw new IllegalStateException("Could not create assembly");
             box.moveTo(target.getX() + 0.5, target.getY(), target.getZ() + 0.5, 0, 0);
             box.configureAssembly(facing, target, pos, carried);
+            if (ChestSnapshot.isChest(carried)) {
+                chestData = ChestSnapshot.capture(level, target, carried);
+                box.setCarriedBlockEntityData(chestData);
+            }
             // Allocate physics first; failure leaves both original blocks untouched.
             box.initializePhysics();
             if (!level.getBlockState(pos).equals(assemblerState) || !level.getBlockState(target).equals(carried))
                 throw new IllegalStateException("Source blocks changed");
             removedAssembler = level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
             if (!removedAssembler) throw new IllegalStateException("Could not remove assembler");
+            if (chestData != null) {
+                ChestSnapshot.detach(level, target);
+                chestDetached = true;
+            }
             removedBlock = level.setBlock(target, Blocks.AIR.defaultBlockState(), 3);
             if (!removedBlock) throw new IllegalStateException("Could not remove block");
             box.clearIgnoredSources();
@@ -132,25 +147,34 @@ public final class AssemblerNetwork {
         } catch (Exception | LinkageError error) {
             LOGGER.error("Could not assemble physics object", error);
             if (!added) {
-                if (removedBlock) level.setBlock(target, carried, 3);
-                if (removedAssembler) level.setBlock(pos, assemblerState, 3);
-                if (box != null) box.discard();
+                try {
+                    if (removedBlock || level.getBlockState(target).isAir()) level.setBlock(target, carried, 3);
+                    if (chestDetached) ChestSnapshot.restoreData(level, target, carried, chestData);
+                    if (removedAssembler) level.setBlock(pos, assemblerState, 3);
+                    if (box != null) box.discard();
+                } catch (Exception rollbackError) {
+                    LOGGER.error("Assembly rollback failed; preserving the physics entity if possible", rollbackError);
+                    if (box != null && !box.isAddedToWorld()) level.addFreshEntity(box);
+                }
             }
             player.displayClientMessage(Component.translatable("message.spacecraft.assembly_failed"), true);
         }
     }
 
-    /** Conservative first expansion: vanilla full cubes with no custom block behaviour or data. */
+    /** Explicitly allow tested vanilla shapes; multi-part blocks and unknown mod callbacks remain excluded. */
     private static boolean isSupportedBlock(net.minecraft.server.level.ServerLevel level, BlockPos pos, BlockState state) {
         Block block = state.getBlock();
         Class<?> type = block.getClass();
-        return AssemblyBlockPolicy.supports(
-            BuiltInRegistries.BLOCK.getKey(block).getNamespace().equals("minecraft"),
-            type == Block.class || type == RotatedPillarBlock.class,
-            state.isAir(), state.hasBlockEntity() || level.getBlockEntity(pos) != null,
-            !state.getFluidState().isEmpty(), state.getDestroySpeed(level, pos) < 0,
-            state.getRenderShape() == RenderShape.MODEL, state.isCollisionShapeFullBlock(level, pos),
-            state.canSurvive(level, pos));
+        boolean singleChest = ChestSnapshot.isChest(state) && ChestSnapshot.canTake(level, pos, state);
+        boolean knownType = type == Block.class || type == RotatedPillarBlock.class || type == StairBlock.class
+            || type == SlabBlock.class || type == GlassBlock.class || type == StainedGlassBlock.class
+            || type == DropExperienceBlock.class;
+        if (!BuiltInRegistries.BLOCK.getKey(block).getNamespace().equals("minecraft") || state.isAir()
+            || !state.getFluidState().isEmpty() || state.getDestroySpeed(level, pos) < 0
+            || !state.canSurvive(level, pos) || state.getCollisionShape(level, pos).isEmpty()) return false;
+        if (singleChest) return true;
+        return knownType && !state.hasBlockEntity() && level.getBlockEntity(pos) == null
+            && state.getRenderShape() == RenderShape.MODEL;
     }
 
 }

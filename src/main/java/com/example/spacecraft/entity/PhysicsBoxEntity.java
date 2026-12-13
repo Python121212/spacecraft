@@ -3,6 +3,7 @@ package com.example.spacecraft.entity;
 import com.example.spacecraft.physics.RapierNative;
 import com.example.spacecraft.Spacecraft;
 import com.example.spacecraft.block.PhysicsAssemblerBlock;
+import com.example.spacecraft.block.ChestSnapshot;
 import com.example.spacecraft.client.AssemblerScreen;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
@@ -55,6 +56,8 @@ public class PhysicsBoxEntity extends Entity {
     private double[] terrainSnapshot;
     private BlockPos ignoredTarget, ignoredAssembler;
     private boolean physicsFaulted;
+    // Server-only: never synchronize container contents to clients through entity data.
+    private CompoundTag carriedBlockEntityData;
 
     public PhysicsBoxEntity(EntityType<? extends PhysicsBoxEntity> type, Level level) {
         super(type, level);
@@ -86,6 +89,9 @@ public class PhysicsBoxEntity extends Entity {
         ignoredAssembler = assembler.immutable();
     }
 
+    public void setCarriedBlockEntityData(CompoundTag tag) { carriedBlockEntityData = tag == null ? null : tag.copy(); }
+    public CompoundTag carriedBlockEntityData() { return carriedBlockEntityData == null ? null : carriedBlockEntityData.copy(); }
+
     public void clearIgnoredSources() { ignoredTarget = null; ignoredAssembler = null; }
 
     public float qx() { return entityData.get(QX); }
@@ -104,9 +110,21 @@ public class PhysicsBoxEntity extends Entity {
         terrainSnapshot = captureTerrain(terrainOrigin);
         if (terrainSnapshot.length == 0) throw new IllegalStateException("No nearby terrain surface found within 32 blocks below the box");
         physicsHandle = isAssembled()
-            ? RapierNative.createCompoundBoxWorld(terrainSnapshot, assemblerCollisionBoxes())
+            ? RapierNative.createVoxelBoxWorld(terrainSnapshot, carriedCollisionBoxes(), assemblerCollisionBoxes())
             : RapierNative.createBoxWorld(terrainSnapshot);
         if (physicsHandle == 0) throw new IllegalStateException("Could not create physics world");
+    }
+
+    private double[] carriedCollisionBoxes() {
+        BlockPos pos = BlockPos.containing(getX(), getY() + 0.5, getZ());
+        List<AABB> shapes = carriedBlock().getCollisionShape(level(), pos).toAabbs();
+        double[] result = new double[shapes.size() * 6];
+        int i = 0;
+        for (AABB box : shapes) {
+            result[i++] = box.minX - 0.5; result[i++] = box.minY - 0.5; result[i++] = box.minZ - 0.5;
+            result[i++] = box.maxX - 0.5; result[i++] = box.maxY - 0.5; result[i++] = box.maxZ - 0.5;
+        }
+        return result;
     }
 
     private double[] assemblerCollisionBoxes() {
@@ -240,7 +258,7 @@ public class PhysicsBoxEntity extends Entity {
         Vec3 end = start.add(player.getLookAngle().scale(6.0));
         return AssemblyHitTest.hitsAssembler(
             new double[] {start.x, start.y, start.z}, new double[] {end.x, end.y, end.z},
-            assemblerCollisionBoxes(), qx(), qy(), qz(), qw());
+            carriedCollisionBoxes(), assemblerCollisionBoxes(), qx(), qy(), qz(), qw());
     }
 
     @Override
@@ -273,7 +291,9 @@ public class PhysicsBoxEntity extends Entity {
         BlockState assemblerState = Spacecraft.PHYSICS_ASSEMBLER.get().defaultBlockState()
             .setValue(PhysicsAssemblerBlock.FACING, assemblerFacing()).setValue(PhysicsAssemblerBlock.LEVER_UP, false);
         BlockState carried = carriedBlock();
-        if (carried.isAir() || carried.hasBlockEntity() || !carried.getFluidState().isEmpty()
+        boolean chest = ChestSnapshot.isChest(carried);
+        if (carried.isAir() || (!chest && carried.hasBlockEntity()) || !carried.getFluidState().isEmpty()
+                || (chest && (carriedBlockEntityData == null || !ChestSnapshot.canPlace(server, target, carried)))
                 || !carried.canSurvive(server, target)) {
             player.displayClientMessage(Component.translatable("message.spacecraft.recovery_blocked"), true);
             return false;
@@ -281,8 +301,11 @@ public class PhysicsBoxEntity extends Entity {
         boolean placedBlock = false;
         try {
             placedBlock = server.setBlock(target, carried, 3);
-            if (!placedBlock || !server.getBlockState(target).equals(carried)
-                    || !server.setBlock(assembler, assemblerState, 3)
+            if (!placedBlock || !server.getBlockState(target).equals(carried)) {
+                throw new IllegalStateException("Could not restore target block");
+            }
+            if (chest) ChestSnapshot.restoreData(server, target, carried, carriedBlockEntityData);
+            if (!server.setBlock(assembler, assemblerState, 3)
                     || !server.getBlockState(target).equals(carried)
                     || !server.getBlockState(assembler).equals(assemblerState)) {
                 throw new IllegalStateException("Could not restore both blocks");
@@ -292,7 +315,10 @@ public class PhysicsBoxEntity extends Entity {
             return true;
         } catch (Exception error) {
             if (server.getBlockState(assembler).equals(assemblerState)) server.setBlock(assembler, Blocks.AIR.defaultBlockState(), 3);
-            if (placedBlock && server.getBlockState(target).equals(carried)) server.setBlock(target, Blocks.AIR.defaultBlockState(), 3);
+            if (placedBlock && server.getBlockState(target).equals(carried)) {
+                if (chest) ChestSnapshot.detach(server, target); // prevent dropping the restored inventory on rollback
+                server.setBlock(target, Blocks.AIR.defaultBlockState(), 3);
+            }
             LOGGER.error("Recovery failed; physics object remains", error);
             player.displayClientMessage(Component.translatable("message.spacecraft.recovery_blocked"), true);
             return false;
@@ -329,6 +355,7 @@ public class PhysicsBoxEntity extends Entity {
     protected void readAdditionalSaveData(CompoundTag tag) {
         entityData.set(ASSEMBLED, tag.getBoolean("SpacecraftAssembled"));
         // Assemblies from versions before 1.0.11 always carried stone.
+        if (tag.contains("SpacecraftBlockEntity", 10)) carriedBlockEntityData = tag.getCompound("SpacecraftBlockEntity").copy();
         if (tag.contains("SpacecraftCarriedBlock", 10)) {
             entityData.set(CARRIED_BLOCK, NbtUtils.readBlockState(level().holderLookup(Registries.BLOCK), tag.getCompound("SpacecraftCarriedBlock")));
         }
@@ -340,6 +367,7 @@ public class PhysicsBoxEntity extends Entity {
     protected void addAdditionalSaveData(CompoundTag tag) {
         tag.putBoolean("SpacecraftAssembled", isAssembled());
         tag.put("SpacecraftCarriedBlock", NbtUtils.writeBlockState(carriedBlock()));
+        if (carriedBlockEntityData != null) tag.put("SpacecraftBlockEntity", carriedBlockEntityData.copy());
         tag.putBoolean("SpacecraftPhysicsFaulted", physicsFaulted);
         tag.putInt("SpacecraftFacing", assemblerFacing().get3DDataValue());
     }

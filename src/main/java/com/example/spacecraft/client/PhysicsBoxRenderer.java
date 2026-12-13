@@ -3,6 +3,9 @@ package com.example.spacecraft.client;
 import com.example.spacecraft.Spacecraft;
 import com.example.spacecraft.entity.PhysicsBoxEntity;
 import com.example.spacecraft.block.PhysicsAssemblerBlock;
+import com.example.spacecraft.block.ChestSnapshot;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.level.block.EntityBlock;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -31,7 +34,16 @@ public class PhysicsBoxRenderer extends EntityRenderer<PhysicsBoxEntity> {
         pose.translate(0, 0.5, 0);
         pose.mulPose(new Quaternionf(entity.qx(), entity.qy(), entity.qz(), entity.qw()));
         pose.translate(-0.5, -0.5, -0.5);
-        context.getBlockRenderDispatcher().renderSingleBlock(entity.carriedBlock(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
+        if (ChestSnapshot.isChest(entity.carriedBlock())) {
+            // A client-only empty preview renders the actual chest type and facing; contents remain server-side.
+            var preview = ((EntityBlock) entity.carriedBlock().getBlock()).newBlockEntity(entity.blockPosition(), entity.carriedBlock());
+            if (preview != null) {
+                preview.setLevel(entity.level());
+                Minecraft.getInstance().getBlockEntityRenderDispatcher().renderItem(preview, pose, buffers, light, OverlayTexture.NO_OVERLAY);
+            }
+        } else {
+            context.getBlockRenderDispatcher().renderSingleBlock(entity.carriedBlock(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
+        }
         if (entity.isAssembled()) {
             var direction = entity.assemblerFacing();
             pose.translate(direction.getStepX(), direction.getStepY(), direction.getStepZ());

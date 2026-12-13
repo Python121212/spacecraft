@@ -4,12 +4,12 @@
   "screen.spacecraft.assembler.up": "上げる",
   "screen.spacecraft.assembler.down": "下げる",
   "screen.spacecraft.assembler.drag": "上下にドラッグ または ボタンを押す",
-  "screen.spacecraft.assembler.visual_only": "石を1個だけ物理化します",
-  "message.spacecraft.assembly_unsupported": "設置先は通常の石1個のみ。周囲の空間と権限も確認してください。",
+  "screen.spacecraft.assembler.visual_only": "対応ブロック1個を物理化",
+  "message.spacecraft.assembly_unsupported": "未対応のブロックか、空間・権限が不足しています。",
   "message.spacecraft.assembly_failed": "物理化できませんでした。元のブロックを確認してください。",
-  "message.spacecraft.assembly_success": "物理化しました。石の部分を叩くと動きます。",
-  "message.spacecraft.recovery_hint": "石の部分をスニークしながら操作すると回収します。",
-  "message.spacecraft.recovery_blocked": "回収先が塞がっているか権限がありません。石の周囲を空けてください。",
-  "message.spacecraft.recovery_success": "石とアセンブラーを回収しました。",
+  "message.spacecraft.assembly_success": "物理化しました。ブロックの部分を叩くと動きます。",
+  "message.spacecraft.recovery_hint": "スニークしながら使用すると回収します。",
+  "message.spacecraft.recovery_blocked": "回収先が塞がっているか、回収できません。",
+  "message.spacecraft.recovery_success": "ブロックとアセンブラーを回収しました。",
   "screen.spacecraft.assembler.disassemble": "下げるとブロックに戻します"
 }

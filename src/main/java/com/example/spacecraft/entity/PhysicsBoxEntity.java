@@ -10,6 +10,8 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -40,6 +42,7 @@ import java.util.List;
 /** Experimental single box; terrain is a periodically updated surface snapshot. */
 public class PhysicsBoxEntity extends Entity {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final EntityDataAccessor<BlockState> CARRIED_BLOCK = SynchedEntityData.defineId(PhysicsBoxEntity.class, EntityDataSerializers.BLOCK_STATE);
     private static final EntityDataAccessor<Boolean> ASSEMBLED = SynchedEntityData.defineId(PhysicsBoxEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> ASSEMBLER_FACING = SynchedEntityData.defineId(PhysicsBoxEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Float> QX = SynchedEntityData.defineId(PhysicsBoxEntity.class, EntityDataSerializers.FLOAT);
@@ -60,6 +63,7 @@ public class PhysicsBoxEntity extends Entity {
 
     @Override
     protected void defineSynchedData() {
+        entityData.define(CARRIED_BLOCK, Blocks.STONE.defaultBlockState());
         entityData.define(ASSEMBLED, false);
         entityData.define(ASSEMBLER_FACING, Direction.UP.get3DDataValue());
         entityData.define(QX, 0.0F);
@@ -68,13 +72,15 @@ public class PhysicsBoxEntity extends Entity {
         entityData.define(QW, 1.0F);
     }
 
+    public BlockState carriedBlock() { return entityData.get(CARRIED_BLOCK); }
     public boolean isAssembled() { return entityData.get(ASSEMBLED); }
     public Direction assemblerFacing() { return Direction.from3DDataValue(entityData.get(ASSEMBLER_FACING)); }
 
     /** Must be called before initialization, while the original blocks still exist. */
-    public void configureAssembly(Direction facing, BlockPos target, BlockPos assembler) {
+    public void configureAssembly(Direction facing, BlockPos target, BlockPos assembler, BlockState carried) {
         if (physicsHandle != 0) throw new IllegalStateException("Physics is already initialized");
         entityData.set(ASSEMBLED, true);
+        entityData.set(CARRIED_BLOCK, carried);
         entityData.set(ASSEMBLER_FACING, facing.get3DDataValue());
         ignoredTarget = target.immutable();
         ignoredAssembler = assembler.immutable();
@@ -266,10 +272,19 @@ public class PhysicsBoxEntity extends Entity {
         }
         BlockState assemblerState = Spacecraft.PHYSICS_ASSEMBLER.get().defaultBlockState()
             .setValue(PhysicsAssemblerBlock.FACING, assemblerFacing()).setValue(PhysicsAssemblerBlock.LEVER_UP, false);
-        boolean placedStone = false;
+        BlockState carried = carriedBlock();
+        if (carried.isAir() || carried.hasBlockEntity() || !carried.getFluidState().isEmpty()
+                || !carried.canSurvive(server, target)) {
+            player.displayClientMessage(Component.translatable("message.spacecraft.recovery_blocked"), true);
+            return false;
+        }
+        boolean placedBlock = false;
         try {
-            placedStone = server.setBlock(target, Blocks.STONE.defaultBlockState(), 3);
-            if (!placedStone || !server.setBlock(assembler, assemblerState, 3)) {
+            placedBlock = server.setBlock(target, carried, 3);
+            if (!placedBlock || !server.getBlockState(target).equals(carried)
+                    || !server.setBlock(assembler, assemblerState, 3)
+                    || !server.getBlockState(target).equals(carried)
+                    || !server.getBlockState(assembler).equals(assemblerState)) {
                 throw new IllegalStateException("Could not restore both blocks");
             }
             discard();
@@ -277,7 +292,7 @@ public class PhysicsBoxEntity extends Entity {
             return true;
         } catch (Exception error) {
             if (server.getBlockState(assembler).equals(assemblerState)) server.setBlock(assembler, Blocks.AIR.defaultBlockState(), 3);
-            if (placedStone && server.getBlockState(target).is(Blocks.STONE)) server.setBlock(target, Blocks.AIR.defaultBlockState(), 3);
+            if (placedBlock && server.getBlockState(target).equals(carried)) server.setBlock(target, Blocks.AIR.defaultBlockState(), 3);
             LOGGER.error("Recovery failed; physics object remains", error);
             player.displayClientMessage(Component.translatable("message.spacecraft.recovery_blocked"), true);
             return false;
@@ -313,6 +328,10 @@ public class PhysicsBoxEntity extends Entity {
     @Override
     protected void readAdditionalSaveData(CompoundTag tag) {
         entityData.set(ASSEMBLED, tag.getBoolean("SpacecraftAssembled"));
+        // Assemblies from versions before 1.0.11 always carried stone.
+        if (tag.contains("SpacecraftCarriedBlock", 10)) {
+            entityData.set(CARRIED_BLOCK, NbtUtils.readBlockState(level().holderLookup(Registries.BLOCK), tag.getCompound("SpacecraftCarriedBlock")));
+        }
         physicsFaulted = tag.getBoolean("SpacecraftPhysicsFaulted");
         entityData.set(ASSEMBLER_FACING, Direction.from3DDataValue(tag.getInt("SpacecraftFacing")).get3DDataValue());
     }
@@ -320,6 +339,7 @@ public class PhysicsBoxEntity extends Entity {
     @Override
     protected void addAdditionalSaveData(CompoundTag tag) {
         tag.putBoolean("SpacecraftAssembled", isAssembled());
+        tag.put("SpacecraftCarriedBlock", NbtUtils.writeBlockState(carriedBlock()));
         tag.putBoolean("SpacecraftPhysicsFaulted", physicsFaulted);
         tag.putInt("SpacecraftFacing", assemblerFacing().get3DDataValue());
     }

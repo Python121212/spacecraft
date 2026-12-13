@@ -7,6 +7,7 @@
   "screen.spacecraft.assembler.visual_only": "Assembles one supported block",
   "message.spacecraft.assembly_unsupported": "Unsupported block, blocked space, or missing permission.",
   "message.spacecraft.assembly_failed": "Assembly failed. Check the original blocks.",
+  "message.spacecraft.chest_open_failed": "Could not open the chest. Its contents remain saved.",
   "message.spacecraft.assembly_success": "Assembled. Hit the block to move it.",
   "message.spacecraft.recovery_hint": "Sneak and interact to recover the blocks.",
   "message.spacecraft.recovery_blocked": "Recovery space is blocked or not permitted.",

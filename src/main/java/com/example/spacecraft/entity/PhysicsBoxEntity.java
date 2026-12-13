@@ -20,6 +20,11 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
@@ -58,6 +63,7 @@ public class PhysicsBoxEntity extends Entity {
     private boolean physicsFaulted;
     // Server-only: never synchronize container contents to clients through entity data.
     private CompoundTag carriedBlockEntityData;
+    private MovingChestInventory movingChest;
 
     public PhysicsBoxEntity(EntityType<? extends PhysicsBoxEntity> type, Level level) {
         super(type, level);
@@ -89,7 +95,8 @@ public class PhysicsBoxEntity extends Entity {
         ignoredAssembler = assembler.immutable();
     }
 
-    public void setCarriedBlockEntityData(CompoundTag tag) { carriedBlockEntityData = tag == null ? null : tag.copy(); }
+    public void setCarriedBlockEntityData(CompoundTag tag) { carriedBlockEntityData = tag == null ? null : tag.copy(); movingChest = null; }
+    void updateCarriedBlockEntityData(CompoundTag tag) { carriedBlockEntityData = tag.copy(); }
     public CompoundTag carriedBlockEntityData() { return carriedBlockEntityData == null ? null : carriedBlockEntityData.copy(); }
 
     public void clearIgnoredSources() { ignoredTarget = null; ignoredAssembler = null; }
@@ -251,14 +258,15 @@ public class PhysicsBoxEntity extends Entity {
         }
     }
 
-    private boolean isAimingAtAssembler(Player player) {
+    private boolean isAimingAtPart(Player player, boolean assembler) {
         Vec3 eye = player.getEyePosition();
         Vec3 center = new Vec3(getX(), getY() + 0.5, getZ());
         Vec3 start = eye.subtract(center);
         Vec3 end = start.add(player.getLookAngle().scale(6.0));
-        return AssemblyHitTest.hitsAssembler(
-            new double[] {start.x, start.y, start.z}, new double[] {end.x, end.y, end.z},
-            carriedCollisionBoxes(), assemblerCollisionBoxes(), qx(), qy(), qz(), qw());
+        double[] a = {start.x, start.y, start.z}, b = {end.x, end.y, end.z};
+        double[] base = carriedCollisionBoxes(), attached = assemblerCollisionBoxes();
+        return assembler ? AssemblyHitTest.hitsAssembler(a, b, base, attached, qx(), qy(), qz(), qw())
+            : AssemblyHitTest.hitsBase(a, b, base, attached, qx(), qy(), qz(), qw());
     }
 
     @Override
@@ -268,11 +276,51 @@ public class PhysicsBoxEntity extends Entity {
             if (!level().isClientSide) tryRecover(player);
             return InteractionResult.sidedSuccess(level().isClientSide);
         }
-        if (!isAimingAtAssembler(player)) return InteractionResult.PASS;
-        if (level().isClientSide) {
-            DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> AssemblerScreen.openEntity(this));
+        if (isAimingAtPart(player, true)) {
+            if (level().isClientSide) DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> AssemblerScreen.openEntity(this));
+            return InteractionResult.sidedSuccess(level().isClientSide);
         }
-        return InteractionResult.sidedSuccess(level().isClientSide);
+        if (ChestSnapshot.isChest(carriedBlock()) && isAimingAtPart(player, false)) {
+            if (!level().isClientSide && player instanceof ServerPlayer serverPlayer) openCarriedChest(serverPlayer);
+            return InteractionResult.sidedSuccess(level().isClientSide);
+        }
+        return InteractionResult.PASS;
+    }
+
+    /** Opens a vanilla chest menu backed by private, server-side entity data. */
+    public boolean openCarriedChest(ServerPlayer player) {
+        if (!(level() instanceof ServerLevel server) || !isAssembled() || isRemoved()
+                || !ChestSnapshot.isChest(carriedBlock()) || carriedBlockEntityData == null
+                || player.level() != server || !player.isAlive() || player.isSpectator()
+                || player.distanceToSqr(this) > 64.0 || !server.mayInteract(player, blockPosition())) return false;
+        try {
+            BlockEntity decoded = BlockEntity.loadStatic(blockPosition(), carriedBlock(), carriedBlockEntityData.copy());
+            if (!(decoded instanceof ChestBlockEntity chest)) throw new IllegalStateException("Invalid chest snapshot");
+            chest.setLevel(server);
+            if (!chest.canOpen(player)) return false;
+            if (movingChest == null) {
+                chest.unpackLootTable(player);
+                carriedBlockEntityData = chest.saveWithFullMetadata();
+                movingChest = new MovingChestInventory(this, chest);
+            }
+            MovingChestInventory inventory = movingChest;
+            return player.openMenu(new SimpleMenuProvider(
+                (id, inv, p) -> inventory.stillValid(p) ? ChestMenu.threeRows(id, inv, inventory) : null,
+                chest.getDisplayName())).isPresent();
+        } catch (Exception error) {
+            LOGGER.error("Could not open moving chest; stored contents were preserved", error);
+            player.displayClientMessage(Component.translatable("message.spacecraft.chest_open_failed"), true);
+            return false;
+        }
+    }
+
+    private void closeChestViewers() {
+        if (movingChest == null || !(level() instanceof ServerLevel server)) return;
+        movingChest.writeSnapshot();
+        for (ServerPlayer player : server.players()) {
+            if (player.containerMenu.slots.stream().anyMatch(slot -> slot.container == movingChest)) player.closeContainer();
+        }
+        movingChest.writeSnapshot();
     }
 
     /** Returns both original blocks only if two empty positions and player permissions are available. */
@@ -298,6 +346,7 @@ public class PhysicsBoxEntity extends Entity {
             player.displayClientMessage(Component.translatable("message.spacecraft.recovery_blocked"), true);
             return false;
         }
+        closeChestViewers();
         boolean placedBlock = false;
         try {
             placedBlock = server.setBlock(target, carried, 3);
@@ -343,6 +392,7 @@ public class PhysicsBoxEntity extends Entity {
 
     @Override
     public void remove(RemovalReason reason) {
+        if (!level().isClientSide) closeChestViewers();
         if (!level().isClientSide && physicsHandle != 0) {
             try { RapierNative.destroyBoxWorld(physicsHandle); }
             catch (Exception | LinkageError error) { LOGGER.error("Could not release physics box", error); }
@@ -365,6 +415,7 @@ public class PhysicsBoxEntity extends Entity {
 
     @Override
     protected void addAdditionalSaveData(CompoundTag tag) {
+        if (!level().isClientSide && movingChest != null) movingChest.writeSnapshot();
         tag.putBoolean("SpacecraftAssembled", isAssembled());
         tag.put("SpacecraftCarriedBlock", NbtUtils.writeBlockState(carriedBlock()));
         if (carriedBlockEntityData != null) tag.put("SpacecraftBlockEntity", carriedBlockEntityData.copy());

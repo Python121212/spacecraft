@@ -159,14 +159,14 @@ jobs:
           PY
             exit 1
           }
-          grep -q 'SPACECRAFT_CHEST_ROUND_TRIP_PASSED' gametest.log
+          grep -q 'SPACECRAFT_MOVING_CHEST_MENU_PASSED' gametest.log
           grep -Eq 'All [1-9][0-9]* required tests passed' gametest.log
       - name: Check JAR contents
         run: |
           python3 - <<'PY'
           import json
           from zipfile import ZipFile
-          with ZipFile('build/libs/spacecraft-1.0.12.jar') as jar:
+          with ZipFile('build/libs/spacecraft-1.0.13.jar') as jar:
               names = set(jar.namelist())
               assert 'META-INF/mods.toml' in names
               assert json.loads(jar.read('pack.mcmeta'))['pack']['pack_format'] == 15
@@ -199,7 +199,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: spacecraft-forge-1.20.1
-          path: build/libs/spacecraft-1.0.12.jar
+          path: build/libs/spacecraft-1.0.13.jar
           if-no-files-found: error
 
   release:
@@ -222,9 +222,9 @@ jobs:
           set -euo pipefail
           tag="build-${COMMIT:0:12}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/spacecraft-1.0.12.jar --clobber
+            gh release upload "$tag" dist/spacecraft-1.0.13.jar --clobber
           else
-            gh release create "$tag" dist/spacecraft-1.0.12.jar \
+            gh release create "$tag" dist/spacecraft-1.0.13.jar \
               --target "$COMMIT" --title "Forge 1.20.1 prototype ($tag)" \
-              --notes "階段・ハーフブロック・単体チェストに対応する試作。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
+              --notes "物理化中の単体チェストを開いて操作できる試作。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
           fi

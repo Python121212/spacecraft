@@ -12,8 +12,18 @@ public final class AssemblyHitTest {
 
     public static boolean hitsAssembler(double[] start, double[] end, double[] baseBoxes, double[] boxes,
                                         double qx, double qy, double qz, double qw) {
+        return firstPart(start, end, baseBoxes, boxes, qx, qy, qz, qw) == 1;
+    }
+
+    public static boolean hitsBase(double[] start, double[] end, double[] baseBoxes, double[] boxes,
+                                   double qx, double qy, double qz, double qw) {
+        return firstPart(start, end, baseBoxes, boxes, qx, qy, qz, qw) == 2;
+    }
+
+    private static int firstPart(double[] start, double[] end, double[] baseBoxes, double[] boxes,
+                                 double qx, double qy, double qz, double qw) {
         double norm = Math.sqrt(qx*qx + qy*qy + qz*qz + qw*qw);
-        if (!Double.isFinite(norm) || norm < 1.0e-9) return false;
+        if (!Double.isFinite(norm) || norm < 1.0e-9) return 0;
         // The inverse quaternion transforms the ray from world axes to the entity's local axes.
         qx = -qx/norm; qy = -qy/norm; qz = -qz/norm; qw /= norm;
         double[] a = rotate(start, qx, qy, qz, qw);
@@ -25,7 +35,8 @@ public final class AssemblyHitTest {
             assembler = Math.min(assembler, entry(a, b, boxes, i));
         }
         // On a shared face, the stone takes priority: a stone click must never open the GUI.
-        return Double.isFinite(assembler) && assembler + 1.0e-7 < stone;
+        if (Double.isFinite(assembler) && assembler + 1.0e-7 < stone) return 1;
+        return Double.isFinite(stone) ? 2 : 0;
     }
 
     private static double[] rotate(double[] v, double x, double y, double z, double w) {

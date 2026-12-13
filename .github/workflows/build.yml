@@ -234,7 +234,7 @@ jobs:
           else
             gh release create "$tag" dist/spacecraft-1.0.15.jar \
               --target "$COMMIT" --title "Forge 1.20.1 prototype ($tag)" \
-              --notes "ラージチェスト・かまど類・ドア・移動する光源を一部追加する試作。全ブロック対応ではありません。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
+              --notes "樽・ホッパー等のインベントリ、作業台、トラップドア、砂・砂利を追加する試作。全ブロック・自動搬送には未対応です。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
           fi
 
   preview-release:

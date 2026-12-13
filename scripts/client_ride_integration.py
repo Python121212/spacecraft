@@ -34,7 +34,9 @@ with path.open('wb') as log:
 
 if not passed:
     lines = path.read_text(errors='replace').splitlines()
-    for line in lines[-60:]:
+    selected = [line for line in lines if 'SPACECRAFT_' in line]
+    selected += [line for line in lines[-100:] if not any(skip in line for skip in ('ALSA lib', 'libflite', 'resource path'))][-5:]
+    for line in selected[-8:]:
         print('::notice::' + line[:500].replace('%', '%25').replace('\r', '%0D'))
     print('::error::Integrated-client rider diagnostic did not complete')
     sys.exit(1)

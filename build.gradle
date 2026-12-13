@@ -18,7 +18,7 @@ mixin {
 }
 
 group = 'com.example.spacecraft'
-version = '1.0.20'
+version = '1.0.21'
 base.archivesName = 'spacecraft'
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)

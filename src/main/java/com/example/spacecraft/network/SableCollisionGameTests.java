@@ -3,6 +3,7 @@ package com.example.spacecraft.network;
 import com.example.spacecraft.sablebackport.math.LevelReusedVectors;
 import com.example.spacecraft.sablebackport.math.OrientedBoundingBox3d;
 import com.example.spacecraft.sablebackport.math.Pose3d;
+import com.example.spacecraft.sablebackport.math.SableVoxelCollision;
 import com.example.spacecraft.entity.CollisionGeometry;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -11,11 +12,49 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.AABB;
 
 /** Exercises only the ported math, not yet the Minecraft entity-collision integration. */
 @GameTestHolder("spacecraft")
 @PrefixGameTestTemplate(false)
 public class SableCollisionGameTests {
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void voxelNarrowPhase(GameTestHelper helper) {
+        var query = new SableVoxelCollision();
+        var pose = new Pose3d();
+        var voxel = new AABB(-1, -0.2, -0.2, 1, 0.2, 0.2);
+        pose.position().set(10, 5, -7);
+        pose.orientation().rotationZ(Math.PI / 4);
+        var outside = new AABB(10.7, 4.1, -7.1, 10.9, 4.3, -6.9);
+        if (query.query(outside, voxel, pose).lengthSquared() != 0)
+            throw new AssertionError("Rotated narrow phase collided outside the actual voxel");
+        var inside = new AABB(10.3, 5.3, -7.1, 10.5, 5.5, -6.9);
+        var correction = new Vector3d(query.query(inside, voxel, pose));
+        if (!Double.isFinite(correction.x) || !Double.isFinite(correction.y) || !Double.isFinite(correction.z) || correction.lengthSquared() < 1e-8)
+            throw new AssertionError("Rotated voxel missed entity: " + correction);
+        var moved = inside.move(correction.x * 1.001, correction.y * 1.001, correction.z * 1.001);
+        if (query.query(moved, voxel, pose).lengthSquared() > 1e-12)
+            throw new AssertionError("Collision displacement did not separate the boxes");
+        // Fully contained entity needs distance to the enclosing boundary, not overlap length.
+        pose.orientation().identity();
+        pose.position().zero();
+        var contained = new AABB(-0.25, -0.25, -0.25, 0.25, 0.25, 0.25);
+        var enclosing = new AABB(-2, -2, -2, 2, 2, 2);
+        correction.set(query.query(contained, enclosing, pose));
+        if (!Double.isFinite(correction.x) || !Double.isFinite(correction.y) || !Double.isFinite(correction.z) || Math.abs(correction.length() - 2.25) > 1e-8)
+            throw new AssertionError("Incorrect containment displacement: " + correction);
+        moved = contained.move(correction.x * 1.001, correction.y * 1.001, correction.z * 1.001);
+        if (query.query(moved, enclosing, pose).lengthSquared() > 1e-12)
+            throw new AssertionError("Contained box remained inside after displacement");
+        pose.scale().set(2, 1, 1);
+        try {
+            query.query(contained, enclosing, pose);
+            throw new AssertionError("Non-rigid pose must not silently produce a wrong collision");
+        } catch (IllegalArgumentException expected) { }
+        System.out.println("SPACECRAFT_SABLE_VOXEL_QUERY_PASSED");
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 100)
     public static void poseTransforms(GameTestHelper helper) {
         var pose = new Pose3d();

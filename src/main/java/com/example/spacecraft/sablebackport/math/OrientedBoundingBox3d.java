@@ -1,7 +1,8 @@
 /*
  * Adapted from Sable 2.0.6, OrientedBoundingBox3d.java, commit
  * ad8b4d377741fbd923f4d863b2cf9e462daff9a6. The package was relocated;
- * its scratch-vector context was reduced to the fields used here.
+ * its scratch-vector context was reduced to the fields used here, and SAT
+ * penetration depth was corrected for fully contained boxes.
  * License and upstream details: META-INF/licenses/spacecraft/SABLE-LICENSE.md.
  */
 package com.example.spacecraft.sablebackport.math;
@@ -174,52 +175,33 @@ public class OrientedBoundingBox3d {
         final Vector3d[] verticesA = obbA.vertices(context.a);
         final Vector3d[] verticesB = obbB.vertices(context.b);
 
-        final Vector3d checker = obbA.position.sub(obbB.position, obbA.sink.checker).normalize();
-
         final Vector3d aRight = obbA.rotate(context.obbARight.set(OrientedBoundingBox3d.RIGHT));
         final Vector3d aUp = obbA.rotate(context.obbAUp.set(OrientedBoundingBox3d.UP));
         final Vector3d aForward = obbA.rotate(context.obbAForward.set(OrientedBoundingBox3d.FORWARD));
-
         final Vector3d bRight = obbB.rotate(context.obbBRight.set(OrientedBoundingBox3d.RIGHT));
         final Vector3d bUp = obbB.rotate(context.obbBUp.set(OrientedBoundingBox3d.UP));
         final Vector3d bForward = obbB.rotate(context.obbBForward.set(OrientedBoundingBox3d.FORWARD));
-
-        final Vector3d mtv = dest.set(Double.MAX_VALUE);
-
         OrientedBoundingBox3d.genChecks(aRight, aUp, aForward, bRight, bUp, bForward, context.checks);
 
-        double minOverlap = Double.MAX_VALUE;
-
+        final Vector3d mtv = dest.zero();
+        double minOverlap = Double.POSITIVE_INFINITY;
         for (final Vector3d check : context.checks) {
-            if (check.lengthSquared() <= 0) {
-                continue;
-            }
-
+            // Parallel edges yield a zero cross product; near-zero ones are numerically unstable.
+            if (check.lengthSquared() < 1.0e-20) continue;
             check.normalize();
-
             OrientedBoundingBox3d.checkSeparation(verticesA, check, context.proj1);
             OrientedBoundingBox3d.checkSeparation(verticesB, check, context.proj2);
 
-            if (check.dot(checker) > 0) {
-                check.mul(-1.0);
+            // Distances to move A in each direction. Unlike intersection length, these
+            // remain correct when either interval completely contains the other.
+            final double negative = context.proj1.y - context.proj2.x;
+            final double positive = context.proj2.y - context.proj1.x;
+            if (negative <= 0 || positive <= 0) return dest.zero();
+            final double overlap = Math.min(negative, positive);
+            if (overlap < minOverlap) {
+                minOverlap = overlap;
+                mtv.set(check).mul(negative <= positive ? -overlap : overlap);
             }
-
-            final double overlap = OrientedBoundingBox3d.getOverlap(context.proj1, context.proj2);
-
-            if (overlap == 0.f) { // shapes are not overlapping
-                return dest.zero();
-            } else {
-                if (overlap < minOverlap) {
-                    minOverlap = overlap;
-                    mtv.set(check.mul(minOverlap));
-                }
-            }
-        }
-
-        final boolean facingOpposite = obbA.position.sub(obbB.position, context.oppo).dot(mtv) < 0;
-
-        if (facingOpposite) {
-            mtv.mul(-1);
         }
 
         return mtv;

@@ -5,6 +5,10 @@ import com.example.spacecraft.Spacecraft;
 import com.example.spacecraft.block.PhysicsAssemblerBlock;
 import com.example.spacecraft.block.ChestSnapshot;
 import com.example.spacecraft.block.FurnaceSnapshot;
+import com.example.spacecraft.block.StorageSnapshot;
+import net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity;
+import net.minecraft.world.inventory.DispenserMenu;
+import net.minecraft.world.inventory.HopperMenu;
 import com.example.spacecraft.block.DoorSnapshot;
 import net.minecraft.world.level.block.DoorBlock;
 import com.example.spacecraft.block.MovingLightBlock;
@@ -73,6 +77,7 @@ public class PhysicsBoxEntity extends Entity {
     private CompoundTag extraChestData;
     private MovingChestInventory movingChest;
     private MovingFurnace movingFurnace;
+    private MovingStorageInventory movingStorage;
 
     public PhysicsBoxEntity(EntityType<? extends PhysicsBoxEntity> type, Level level) {
         super(type, level);
@@ -106,7 +111,7 @@ public class PhysicsBoxEntity extends Entity {
             : DoorSnapshot.isDoor(carried) ? target.relative(DoorSnapshot.partnerDirection(carried)) : null;
     }
 
-    public void setCarriedBlockEntityData(CompoundTag tag) { carriedBlockEntityData = tag == null ? null : tag.copy(); movingChest = null; movingFurnace = null; }
+    public void setCarriedBlockEntityData(CompoundTag tag) { carriedBlockEntityData = tag == null ? null : tag.copy(); movingChest = null; movingFurnace = null; movingStorage = null; }
     void updateCarriedBlockEntityData(CompoundTag tag) { carriedBlockEntityData = tag.copy(); }
     public CompoundTag carriedBlockEntityData() { return carriedBlockEntityData == null ? null : carriedBlockEntityData.copy(); }
 
@@ -353,6 +358,10 @@ public class PhysicsBoxEntity extends Entity {
             if (!level().isClientSide && player instanceof ServerPlayer serverPlayer) openCarriedChest(serverPlayer);
             return InteractionResult.sidedSuccess(level().isClientSide);
         }
+        if (StorageSnapshot.isStorage(carriedBlock()) && isAimingAtPart(player, false)) {
+            if (!level().isClientSide && player instanceof ServerPlayer serverPlayer) openCarriedStorage(serverPlayer);
+            return InteractionResult.sidedSuccess(level().isClientSide);
+        }
         if (DoorSnapshot.isDoor(carriedBlock()) && isAimingAtPart(player, false)) {
             if (!level().isClientSide && player instanceof ServerPlayer serverPlayer) toggleCarriedDoor(serverPlayer);
             return InteractionResult.sidedSuccess(level().isClientSide);
@@ -417,6 +426,37 @@ public class PhysicsBoxEntity extends Entity {
         }
     }
 
+    /** Open a detached vanilla storage inventory. Automation is intentionally not simulated. */
+    public boolean openCarriedStorage(ServerPlayer player) {
+        if (!(level() instanceof ServerLevel server) || !isAssembled() || isRemoved()
+            || !StorageSnapshot.isStorage(carriedBlock()) || carriedBlockEntityData == null
+            || player.level() != server || !player.isAlive() || player.isSpectator() || player.distanceToSqr(this) > 64
+            || !server.mayInteract(player, blockPosition())) return false;
+        try {
+            BlockEntity decoded = BlockEntity.loadStatic(blockPosition(), carriedBlock(), carriedBlockEntityData.copy());
+            if (!StorageSnapshot.matches(carriedBlock(), decoded) || !(decoded instanceof RandomizableContainerBlockEntity container))
+                throw new IllegalStateException("Invalid moving storage snapshot");
+            container.setLevel(server);
+            if (!container.canOpen(player)) return false;
+            if (movingStorage == null) {
+                container.unpackLootTable(player);
+                carriedBlockEntityData = container.saveWithFullMetadata();
+                movingStorage = new MovingStorageInventory(this, container);
+            }
+            MovingStorageInventory inventory = movingStorage;
+            return player.openMenu(new SimpleMenuProvider((id, inv, p) -> {
+                if (!inventory.stillValid(p)) return null;
+                if (carriedBlock().is(Blocks.BARREL)) return ChestMenu.threeRows(id, inv, inventory);
+                if (carriedBlock().is(Blocks.HOPPER)) return new HopperMenu(id, inv, inventory);
+                return new DispenserMenu(id, inv, inventory);
+            }, container.getDisplayName())).isPresent();
+        } catch (Exception error) {
+            LOGGER.error("Could not open moving storage; stored contents were preserved", error);
+            player.displayClientMessage(Component.translatable("message.spacecraft.chest_open_failed"), true);
+            return false;
+        }
+    }
+
     /** Opens a vanilla chest menu backed by private, server-side entity data. */
     public boolean openCarriedChest(ServerPlayer player) {
         if (!(level() instanceof ServerLevel server) || !isAssembled() || isRemoved()
@@ -463,12 +503,15 @@ public class PhysicsBoxEntity extends Entity {
         if (!(level() instanceof ServerLevel server)) return;
         if (movingChest != null) movingChest.writeSnapshot();
         if (movingFurnace != null) movingFurnace.setChanged();
+        if (movingStorage != null) movingStorage.writeSnapshot();
         for (ServerPlayer player : server.players()) {
             if (player.containerMenu.slots.stream().anyMatch(slot -> (movingChest != null && slot.container == movingChest)
-                    || (movingFurnace != null && slot.container == movingFurnace))) player.closeContainer();
+                    || (movingFurnace != null && slot.container == movingFurnace)
+                    || (movingStorage != null && slot.container == movingStorage))) player.closeContainer();
         }
         if (movingChest != null) movingChest.writeSnapshot();
         if (movingFurnace != null) movingFurnace.setChanged();
+        if (movingStorage != null) movingStorage.writeSnapshot();
     }
 
     /** Returns both original blocks only if two empty positions and player permissions are available. */
@@ -496,11 +539,12 @@ public class PhysicsBoxEntity extends Entity {
         BlockState carried = carriedBlock();
         boolean chest = ChestSnapshot.isChest(carried);
         boolean furnace = FurnaceSnapshot.isFurnace(carried);
+        boolean storage = StorageSnapshot.isStorage(carried);
         boolean door = DoorSnapshot.isDoor(carried);
-        if (carried.isAir() || (!chest && !furnace && carried.hasBlockEntity()) || !carried.getFluidState().isEmpty()
+        if (carried.isAir() || (!chest && !furnace && !storage && carried.hasBlockEntity()) || !carried.getFluidState().isEmpty()
                 || (chest && (carriedBlockEntityData == null || !ChestSnapshot.canPlace(server, target, carried)))
                 || (hasDoubleChest() && extraChestData == null)
-                || (furnace && carriedBlockEntityData == null)
+                || ((furnace || storage) && carriedBlockEntityData == null)
                 || (door ? !DoorSnapshot.canPlace(server, target, carried) : !carried.canSurvive(server, target))) {
             player.displayClientMessage(Component.translatable("message.spacecraft.recovery_blocked"), true);
             return false;
@@ -521,6 +565,7 @@ public class PhysicsBoxEntity extends Entity {
             if (chest) ChestSnapshot.restoreData(server, target, carried, carriedBlockEntityData);
             if (hasDoubleChest()) ChestSnapshot.restoreData(server, extra, extraState, extraChestData);
             if (furnace) FurnaceSnapshot.restoreData(server, target, carried, carriedBlockEntityData);
+            if (storage) StorageSnapshot.restoreData(server, target, carried, carriedBlockEntityData);
             if (!server.setBlock(assembler, assemblerState, 3)
                     || !server.getBlockState(target).equals(carried)
                     || (extra != null && !server.getBlockState(extra).equals(extraState))
@@ -538,7 +583,7 @@ public class PhysicsBoxEntity extends Entity {
                 server.setBlock(extra, Blocks.AIR.defaultBlockState(), 18);
             }
             if (placedBlock && server.getBlockState(target).equals(carried)) {
-                if (chest || furnace) ChestSnapshot.detach(server, target); // prevent dropping the restored inventory on rollback
+                if (chest || furnace || storage) ChestSnapshot.detach(server, target); // prevent dropping the restored inventory on rollback
                 server.setBlock(target, Blocks.AIR.defaultBlockState(), extra == null ? 3 : 18);
             }
             LOGGER.error("Recovery failed; physics object remains", error);
@@ -591,6 +636,7 @@ public class PhysicsBoxEntity extends Entity {
     protected void addAdditionalSaveData(CompoundTag tag) {
         if (!level().isClientSide && movingChest != null) movingChest.writeSnapshot();
         if (!level().isClientSide && movingFurnace != null) movingFurnace.setChanged();
+        if (!level().isClientSide && movingStorage != null) movingStorage.writeSnapshot();
         tag.putBoolean("SpacecraftAssembled", isAssembled());
         tag.put("SpacecraftCarriedBlock", NbtUtils.writeBlockState(carriedBlock()));
         if (carriedBlockEntityData != null) tag.put("SpacecraftBlockEntity", carriedBlockEntityData.copy());

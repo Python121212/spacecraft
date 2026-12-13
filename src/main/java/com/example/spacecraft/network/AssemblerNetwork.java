@@ -4,6 +4,7 @@ import com.example.spacecraft.Spacecraft;
 import com.example.spacecraft.block.PhysicsAssemblerBlock;
 import com.example.spacecraft.block.ChestSnapshot;
 import com.example.spacecraft.block.FurnaceSnapshot;
+import com.example.spacecraft.block.StorageSnapshot;
 import com.example.spacecraft.block.DoorSnapshot;
 import net.minecraft.nbt.CompoundTag;
 import com.example.spacecraft.entity.PhysicsBoxEntity;
@@ -21,6 +22,9 @@ import net.minecraft.world.level.block.DropExperienceBlock;
 import net.minecraft.world.level.block.TorchBlock;
 import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.LanternBlock;
+import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.GravelBlock;
+import net.minecraft.world.level.block.SandBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.phys.AABB;
@@ -137,9 +141,10 @@ public final class AssemblerNetwork {
             if (box == null) throw new IllegalStateException("Could not create assembly");
             box.moveTo(target.getX() + 0.5, target.getY(), target.getZ() + 0.5, 0, 0);
             box.configureAssembly(facing, target, pos, carried);
-            if (ChestSnapshot.isChest(carried) || FurnaceSnapshot.isFurnace(carried)) {
+            if (ChestSnapshot.isChest(carried) || FurnaceSnapshot.isFurnace(carried) || StorageSnapshot.isStorage(carried)) {
                 chestData = ChestSnapshot.isChest(carried) ? ChestSnapshot.capture(level, target, carried)
-                    : FurnaceSnapshot.capture(level, target, carried);
+                    : FurnaceSnapshot.isFurnace(carried) ? FurnaceSnapshot.capture(level, target, carried)
+                    : StorageSnapshot.capture(level, target, carried);
                 box.setCarriedBlockEntityData(chestData);
                 if (extra != null) {
                     extraData = ChestSnapshot.captureHalf(level, extra, extraState);
@@ -185,7 +190,8 @@ public final class AssemblerNetwork {
                     if (extra != null && (removedExtra || level.getBlockState(extra).isAir())) level.setBlock(extra, extraState, 18);
                     if (chestDetached) {
                         if (ChestSnapshot.isChest(carried)) ChestSnapshot.restoreData(level, target, carried, chestData);
-                        else FurnaceSnapshot.restoreData(level, target, carried, chestData);
+                        else if (FurnaceSnapshot.isFurnace(carried)) FurnaceSnapshot.restoreData(level, target, carried, chestData);
+                        else StorageSnapshot.restoreData(level, target, carried, chestData);
                     }
                     if (extraDetached) ChestSnapshot.restoreData(level, extra, extraState, extraData);
                     if (removedAssembler) level.setBlock(pos, assemblerState, 3);
@@ -207,13 +213,13 @@ public final class AssemblerNetwork {
         boolean knownType = type == Block.class || type == RotatedPillarBlock.class || type == StairBlock.class
             || type == SlabBlock.class || type == GlassBlock.class || type == StainedGlassBlock.class
             || type == DropExperienceBlock.class || type == TorchBlock.class || type == WallTorchBlock.class
-            || type == LanternBlock.class;
+            || type == LanternBlock.class || type == SandBlock.class || type == GravelBlock.class || type == FallingBlock.class;
         if (!BuiltInRegistries.BLOCK.getKey(block).getNamespace().equals("minecraft") || state.isAir()
             || !state.getFluidState().isEmpty() || state.getDestroySpeed(level, pos) < 0
             || !state.canSurvive(level, pos) || (state.getCollisionShape(level, pos).isEmpty()
                 && (!(type == TorchBlock.class || type == WallTorchBlock.class || type == LanternBlock.class)
                     || state.getShape(level, pos).isEmpty()))) return false;
-        if (singleChest || FurnaceSnapshot.canTake(level, pos, state) || DoorSnapshot.canTake(level, pos, state)) return true;
+        if (singleChest || FurnaceSnapshot.canTake(level, pos, state) || StorageSnapshot.canTake(level, pos, state) || DoorSnapshot.canTake(level, pos, state)) return true;
         return knownType && !state.hasBlockEntity() && level.getBlockEntity(pos) == null
             && state.getRenderShape() == RenderShape.MODEL;
     }

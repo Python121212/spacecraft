@@ -29,6 +29,88 @@ public class AssemblyGameTests {
     public static void trappedChestRoundTrip(GameTestHelper h) { chestRoundTrip(h, true); }
 
     @GameTest(template = "empty", timeoutTicks = 100)
+    public static void movingBarrel(GameTestHelper h) { movingStorage(h, Blocks.BARREL, 27); }
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void movingDispenser(GameTestHelper h) { movingStorage(h, Blocks.DISPENSER, 9); }
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void movingDropper(GameTestHelper h) { movingStorage(h, Blocks.DROPPER, 9); }
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void movingHopper(GameTestHelper h) { movingStorage(h, Blocks.HOPPER, 5); }
+
+    private static void movingStorage(GameTestHelper h, net.minecraft.world.level.block.Block block, int size) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(2, 2, 2));
+        level.setBlock(pos.below(), Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(pos, block.defaultBlockState(), 3);
+        level.setBlock(pos.above(), Spacecraft.PHYSICS_ASSEMBLER.get().defaultBlockState(), 3);
+        var originalInventory = (net.minecraft.world.Container) level.getBlockEntity(pos);
+        originalInventory.setItem(0, new ItemStack(Items.DIAMOND, 7));
+        originalInventory.setItem(size - 1, new ItemStack(Items.APPLE, 11));
+        var player = FakePlayerFactory.getMinecraft(level);
+        player.moveTo(pos.getX() + 4, pos.getY(), pos.getZ() + 4, 0, 0);
+        AssemblerNetwork.assemble(player, pos.above(), level.getBlockState(pos.above()));
+        if (!level.getBlockState(pos).isAir()) throw new AssertionError("Storage not assembled: " + block);
+        var entities = level.getEntitiesOfClass(PhysicsBoxEntity.class, new AABB(pos).inflate(2));
+        if (entities.size() != 1) throw new AssertionError("Expected one storage assembly");
+        var box = entities.get(0);
+        if (!box.openCarriedStorage(player) || player.containerMenu.slots.size() != size + 36) throw new AssertionError("Wrong storage menu");
+        if (!player.containerMenu.getSlot(0).getItem().is(Items.DIAMOND)) throw new AssertionError("Missing original inventory");
+        player.containerMenu.getSlot(0).set(new ItemStack(Items.GOLD_INGOT, 5));
+        player.containerMenu.getSlot(size - 1).set(new ItemStack(Items.NETHER_STAR, 3));
+        var saved = box.saveWithoutId(new CompoundTag());
+        player.closeContainer();
+        box.discard();
+        var loaded = Spacecraft.PHYSICS_BOX.get().create(level);
+        if (loaded == null) throw new AssertionError("Could not reload storage assembly");
+        loaded.load(saved);
+        level.setBlock(pos.above(), Blocks.STONE.defaultBlockState(), 3);
+        if (loaded.tryRecover(player) || loaded.carriedBlockEntityData() == null) throw new AssertionError("Blocked recovery lost storage");
+        level.setBlock(pos.above(), Blocks.AIR.defaultBlockState(), 3);
+        if (!loaded.tryRecover(player)) throw new AssertionError("Storage recovery failed");
+        if (!level.getBlockState(pos).is(block)) throw new AssertionError("Wrong restored storage block");
+        var restored = (net.minecraft.world.Container) level.getBlockEntity(pos);
+        if (!restored.getItem(0).is(Items.GOLD_INGOT) || restored.getItem(0).getCount() != 5
+            || !restored.getItem(size - 1).is(Items.NETHER_STAR) || restored.getItem(size - 1).getCount() != 3)
+            throw new AssertionError("Storage contents differ after recovery");
+        if (!level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(2)).isEmpty()) throw new AssertionError("Storage dropped items");
+        System.out.println("SPACECRAFT_MOVING_STORAGE_PASSED");
+        h.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void movingSand(GameTestHelper h) { fallingBlockRoundTrip(h, Blocks.SAND); }
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void movingRedSand(GameTestHelper h) { fallingBlockRoundTrip(h, Blocks.RED_SAND); }
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void movingGravel(GameTestHelper h) { fallingBlockRoundTrip(h, Blocks.GRAVEL); }
+
+    private static void fallingBlockRoundTrip(GameTestHelper h, net.minecraft.world.level.block.Block block) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(2, 2, 2));
+        level.setBlock(pos.below(), Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(pos, block.defaultBlockState(), 3);
+        level.setBlock(pos.above(), Spacecraft.PHYSICS_ASSEMBLER.get().defaultBlockState(), 3);
+        var player = FakePlayerFactory.getMinecraft(level);
+        player.moveTo(pos.getX() + 4, pos.getY(), pos.getZ() + 4, 0, 0);
+        AssemblerNetwork.assemble(player, pos.above(), level.getBlockState(pos.above()));
+        var entities = level.getEntitiesOfClass(PhysicsBoxEntity.class, new AABB(pos).inflate(2));
+        if (entities.size() != 1 || !level.getBlockState(pos).isAir()) throw new AssertionError("Falling block not assembled: " + block);
+        var box = entities.get(0);
+        var saved = box.saveWithoutId(new CompoundTag());
+        box.discard();
+        var loaded = Spacecraft.PHYSICS_BOX.get().create(level);
+        if (loaded == null) throw new AssertionError("Could not reload assembly");
+        loaded.load(saved);
+        if (!loaded.tryRecover(player) || !level.getBlockState(pos).is(block)) throw new AssertionError("Falling block not recovered");
+        level.removeBlock(pos.below(), false);
+        h.runAfterDelay(5, () -> {
+            if (level.getBlockState(pos).is(block)) { h.fail("Recovered falling block did not resume falling"); return; }
+            System.out.println("SPACECRAFT_FALLING_BLOCK_PASSED");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
     public static void movingDoorLower(GameTestHelper h) { movingDoor(h, false); }
     @GameTest(template = "empty", timeoutTicks = 100)
     public static void movingDoorUpper(GameTestHelper h) { movingDoor(h, true); }

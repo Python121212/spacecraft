@@ -2,6 +2,7 @@ package com.example.spacecraft.entity;
 
 import com.example.spacecraft.physics.RapierNative;
 import com.example.spacecraft.network.RiderDiagnostics;
+import com.example.spacecraft.sablebackport.math.Pose3d;
 import com.example.spacecraft.Spacecraft;
 import com.example.spacecraft.block.PhysicsAssemblerBlock;
 import com.example.spacecraft.block.ChestSnapshot;
@@ -80,6 +81,8 @@ public class PhysicsBoxEntity extends Entity {
     private final AssemblyCollisionPart[] collisionParts = new AssemblyCollisionPart[MAX_COLLISION_PARTS];
     private boolean suppressCollisionParts;
     private double[] previousCollisionCenter, previousCollisionRotation;
+    // Snapshot of the same pose that produced previousCollisionBoxes, never the newer network pose.
+    private final Pose3d previousCollisionPose = new Pose3d();
     private AABB[] previousCollisionBoxes = new AABB[0];
     private boolean clientPositionPending;
     private double clientTargetX, clientTargetY, clientTargetZ;
@@ -421,6 +424,8 @@ public class PhysicsBoxEntity extends Entity {
         }
         previousCollisionCenter = center;
         previousCollisionRotation = rotation;
+        previousCollisionPose.position().set(center[0], center[1], center[2]);
+        previousCollisionPose.orientation().set(rotation[0], rotation[1], rotation[2], rotation[3]);
         previousCollisionBoxes = next;
     }
 
@@ -443,20 +448,13 @@ public class PhysicsBoxEntity extends Entity {
 
     /** Use the exact pose that produced the collision boxes, not a newer incoming rotation packet. */
     public Vec3 toLocalPosition(Vec3 world) {
-        double[] q = previousCollisionRotation;
-        double[] c = previousCollisionCenter;
-        if (q == null || c == null) return Vec3.ZERO;
-        double[] p = CollisionGeometry.rotate(world.x - c[0], world.y - c[1], world.z - c[2],
-            new double[]{-q[0], -q[1], -q[2], q[3]});
-        return new Vec3(p[0], p[1], p[2]);
+        if (previousCollisionCenter == null) return Vec3.ZERO;
+        return previousCollisionPose.transformPositionInverse(world);
     }
 
     public Vec3 fromLocalPosition(Vec3 local) {
-        double[] q = previousCollisionRotation;
-        double[] c = previousCollisionCenter;
-        if (q == null || c == null) return Vec3.ZERO;
-        double[] p = CollisionGeometry.rotate(local.x, local.y, local.z, q);
-        return new Vec3(c[0] + p[0], c[1] + p[1], c[2] + p[2]);
+        if (previousCollisionCenter == null) return Vec3.ZERO;
+        return previousCollisionPose.transformPosition(local);
     }
 
     /** Accept only nearby standing riders; vanilla still validates blocks, speed and teleport state. */

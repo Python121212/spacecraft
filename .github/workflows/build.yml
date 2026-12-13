@@ -162,6 +162,7 @@ jobs:
             exit 1
           }
           grep -q 'SPACECRAFT_SABLE_OBB_MATH_PASSED' gametest.log
+          grep -q 'SPACECRAFT_SABLE_POSE_PASSED' gametest.log
           grep -q 'SPACECRAFT_RIDER_COLLISION_PASSED' gametest.log
           grep -q 'SPACECRAFT_WALK_CORRECTION_PASSED' gametest.log
           grep -q 'SPACECRAFT_RELATIVE_RIDER_PASSED' gametest.log
@@ -190,6 +191,8 @@ jobs:
               names = set(jar.namelist())
               assert 'META-INF/mods.toml' in names
               assert 'META-INF/licenses/spacecraft/SABLE-LICENSE.md' in names
+              assert 'META-INF/licenses/spacecraft/SABLE-COMPANION-LICENSE.txt' in names
+              assert 'com/example/spacecraft/sablebackport/math/Pose3d.class' in names
               assert 'com/example/spacecraft/sablebackport/math/OrientedBoundingBox3d.class' in names
               assert 'spacecraft.mixins.json' in names
               assert 'spacecraft.refmap.json' in names

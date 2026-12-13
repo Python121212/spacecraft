@@ -232,3 +232,31 @@ jobs:
               --target "$COMMIT" --title "Forge 1.20.1 prototype ($tag)" \
               --notes "ラージチェスト・かまど類・ドア・移動する光源を一部追加する試作。全ブロック対応ではありません。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
           fi
+
+  preview-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: spacecraft-forge-1.20.1
+          path: dist
+      - name: Publish explicitly requested preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="preview-${COMMIT:0:12}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/spacecraft-1.0.14.jar --clobber
+          else
+            gh release create "$tag" dist/spacecraft-1.0.14.jar \
+              --target "$COMMIT" --prerelease --title "Forge 1.20.1 experimental preview ($tag)" \
+              --notes "試作版です。全ブロックには未対応、Android実機未検証です。バックアップ済みのテストワールドでお試しください。コミット: $COMMIT"
+          fi

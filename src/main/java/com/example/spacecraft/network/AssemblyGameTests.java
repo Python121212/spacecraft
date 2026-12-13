@@ -57,6 +57,7 @@ public class AssemblyGameTests {
         if (!(player.containerMenu instanceof net.minecraft.world.inventory.AbstractFurnaceMenu)) throw new AssertionError("Wrong furnace menu");
         player.closeContainer();
         h.runAfterDelay(240, () -> {
+            try {
             var snapshot = box.saveWithoutId(new CompoundTag());
             var loaded = Spacecraft.PHYSICS_BOX.get().create(level);
             if (loaded == null) throw new AssertionError("Could not recreate furnace assembly");
@@ -67,13 +68,14 @@ public class AssemblyGameTests {
                 throw new AssertionError("Furnace did not smelt while moving");
             if (!level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(3)).isEmpty()) throw new AssertionError("Furnace dropped contents");
             box.discard();
+            var recoveredPos = BlockPos.containing(loaded.getX(), loaded.getY() + 0.5, loaded.getZ());
             if (!loaded.tryRecover(player)) throw new AssertionError("Furnace recovery failed");
-            var recoveredPos = loaded.blockPosition();
             var recovered = level.getBlockEntity(recoveredPos);
             if (!(recovered instanceof net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity f2)
                     || !f2.getItem(2).is(output)) throw new AssertionError("Furnace contents not recovered");
             System.out.println("SPACECRAFT_MOVING_FURNACE_PASSED");
             h.succeed();
+            } catch (Throwable error) { h.fail(error.toString()); }
         });
     }
 

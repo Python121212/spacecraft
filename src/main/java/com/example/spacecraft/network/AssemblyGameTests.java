@@ -72,11 +72,17 @@ public class AssemblyGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 100)
-    public static void movingLight(GameTestHelper h) {
+    public static void movingLight(GameTestHelper h) { movingLight(h, Blocks.GLOWSTONE); }
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void movingTorchLight(GameTestHelper h) { movingLight(h, Blocks.TORCH); }
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void movingLanternLight(GameTestHelper h) { movingLight(h, Blocks.LANTERN); }
+
+    private static void movingLight(GameTestHelper h, net.minecraft.world.level.block.Block source) {
         var level = h.getLevel();
         var pos = h.absolutePos(new BlockPos(2, 2, 2));
         h.setBlock(2, 1, 2, Blocks.STONE);
-        level.setBlock(pos, Blocks.GLOWSTONE.defaultBlockState(), 3);
+        level.setBlock(pos, source.defaultBlockState(), 3);
         level.setBlock(pos.above(), Spacecraft.PHYSICS_ASSEMBLER.get().defaultBlockState(), 3);
         var player = FakePlayerFactory.getMinecraft(level);
         player.moveTo(pos.getX() + 4, pos.getY(), pos.getZ() + 4, 0, 0);

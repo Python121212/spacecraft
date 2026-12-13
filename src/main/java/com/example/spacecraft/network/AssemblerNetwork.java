@@ -18,6 +18,9 @@ import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.GlassBlock;
 import net.minecraft.world.level.block.StainedGlassBlock;
 import net.minecraft.world.level.block.DropExperienceBlock;
+import net.minecraft.world.level.block.TorchBlock;
+import net.minecraft.world.level.block.WallTorchBlock;
+import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.phys.AABB;
@@ -203,10 +206,13 @@ public final class AssemblerNetwork {
         boolean singleChest = ChestSnapshot.isChest(state) && ChestSnapshot.canTake(level, pos, state);
         boolean knownType = type == Block.class || type == RotatedPillarBlock.class || type == StairBlock.class
             || type == SlabBlock.class || type == GlassBlock.class || type == StainedGlassBlock.class
-            || type == DropExperienceBlock.class;
+            || type == DropExperienceBlock.class || type == TorchBlock.class || type == WallTorchBlock.class
+            || type == LanternBlock.class;
         if (!BuiltInRegistries.BLOCK.getKey(block).getNamespace().equals("minecraft") || state.isAir()
             || !state.getFluidState().isEmpty() || state.getDestroySpeed(level, pos) < 0
-            || !state.canSurvive(level, pos) || state.getCollisionShape(level, pos).isEmpty()) return false;
+            || !state.canSurvive(level, pos) || (state.getCollisionShape(level, pos).isEmpty()
+                && (!(type == TorchBlock.class || type == WallTorchBlock.class || type == LanternBlock.class)
+                    || state.getShape(level, pos).isEmpty()))) return false;
         if (singleChest || FurnaceSnapshot.canTake(level, pos, state) || DoorSnapshot.canTake(level, pos, state)) return true;
         return knownType && !state.hasBlockEntity() && level.getBlockEntity(pos) == null
             && state.getRenderShape() == RenderShape.MODEL;

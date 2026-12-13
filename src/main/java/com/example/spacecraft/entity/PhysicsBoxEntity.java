@@ -156,7 +156,12 @@ public class PhysicsBoxEntity extends Entity {
     }
 
     private void addCollisionBoxes(List<Double> result, BlockState state, BlockPos pos, int x, int y, int z) {
-        for (AABB b : state.getCollisionShape(level(), pos).toAabbs()) {
+        var shape = state.getCollisionShape(level(), pos);
+        // Small non-colliding lights need an approximate physical body for the prototype.
+        if (shape.isEmpty() && (state.getBlock().getClass() == net.minecraft.world.level.block.TorchBlock.class
+                || state.getBlock().getClass() == net.minecraft.world.level.block.WallTorchBlock.class
+                || state.getBlock().getClass() == net.minecraft.world.level.block.LanternBlock.class)) shape = state.getShape(level(), pos);
+        for (AABB b : shape.toAabbs()) {
             result.add(x + b.minX - 0.5); result.add(y + b.minY - 0.5); result.add(z + b.minZ - 0.5);
             result.add(x + b.maxX - 0.5); result.add(y + b.maxY - 0.5); result.add(z + b.maxZ - 0.5);
         }

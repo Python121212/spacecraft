@@ -33,7 +33,7 @@ minecraft {
                 spacecraft { source sourceSets.main }
             }
         }
-        client { }
+        client { property 'spacecraft.clientSmoke', 'true' }
         server { args '--nogui' }
         gameTestServer {
             property 'forge.enabledGameTestNamespaces', 'spacecraft'

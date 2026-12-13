@@ -43,6 +43,8 @@ import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MoverType;
+import net.minecraftforge.entity.PartEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -73,6 +75,11 @@ public class PhysicsBoxEntity extends Entity {
     private double[] terrainSnapshot;
     private BlockPos ignoredTarget, ignoredAssembler, ignoredExtra;
     private boolean physicsFaulted;
+    private static final int MAX_COLLISION_PARTS = 64;
+    private final AssemblyCollisionPart[] collisionParts = new AssemblyCollisionPart[MAX_COLLISION_PARTS];
+    private boolean suppressCollisionParts;
+    private double[] previousCollisionCenter, previousCollisionRotation;
+    private AABB[] previousCollisionBoxes = new AABB[0];
     // Server-only: never synchronize container contents to clients through entity data.
     private CompoundTag carriedBlockEntityData;
     private CompoundTag extraChestData;
@@ -83,7 +90,19 @@ public class PhysicsBoxEntity extends Entity {
     public PhysicsBoxEntity(EntityType<? extends PhysicsBoxEntity> type, Level level) {
         super(type, level);
         setNoGravity(true);
+        for (int i = 0; i < collisionParts.length; i++) collisionParts[i] = new AssemblyCollisionPart(this);
+        // Like the ender dragon, reserve contiguous IDs for multipart entities on both sides.
+        setId(ENTITY_COUNTER.getAndAdd(collisionParts.length + 1) + 1);
     }
+
+    @Override public void setId(int id) {
+        super.setId(id);
+        if (collisionParts != null) for (int i = 0; i < collisionParts.length; i++)
+            if (collisionParts[i] != null) collisionParts[i].setId(id + i + 1);
+    }
+    @Override public boolean isMultipartEntity() { return true; }
+    @Override public PartEntity<?>[] getParts() { return collisionParts; }
+    boolean collisionPartsSuppressed() { return suppressCollisionParts; }
 
     @Override
     protected void defineSynchedData() {
@@ -223,13 +242,13 @@ public class PhysicsBoxEntity extends Entity {
     public void tick() {
         super.tick();
         updateAssemblyBounds();
-        if (level().isClientSide) return;
+        if (level().isClientSide) { updateCollisionParts(true); return; }
         if (isAssembled() && FurnaceSnapshot.isFurnace(carriedBlock())) {
             try { getMovingFurnace().tickMoving(); }
             catch (Exception error) { LOGGER.error("Moving furnace stopped; retaining saved data", error); }
         }
         updateMovingLight();
-        if (physicsFaulted) return;
+        if (physicsFaulted) { updateCollisionParts(false); return; }
         try {
             initializePhysics();
             BlockPos currentOrigin = BlockPos.containing(getX(), getY() + 0.5, getZ());
@@ -248,6 +267,7 @@ public class PhysicsBoxEntity extends Entity {
             entityData.set(QX, (float) pose[3]); entityData.set(QY, (float) pose[4]);
             entityData.set(QZ, (float) pose[5]); entityData.set(QW, (float) pose[6]);
             updateAssemblyBounds();
+            updateCollisionParts(true);
             updateMovingLight();
             if (getY() < level().getMinBuildHeight() - 16) {
                 if (isAssembled()) {
@@ -260,6 +280,7 @@ public class PhysicsBoxEntity extends Entity {
             if (isAssembled()) {
                 LOGGER.error("Assembled physics object was frozen for recovery", error);
                 stopPhysics();
+                updateCollisionParts(false);
             } else {
                 LOGGER.error("Physics box failed and was removed", error);
                 discard();
@@ -303,6 +324,55 @@ public class PhysicsBoxEntity extends Entity {
             extra.getStepX(), extra.getStepY(), extra.getStepZ(), hasExtraPart(), qx(), qy(), qz(), qw());
         double x = getX(), y = getY() + 0.5, z = getZ();
         setBoundingBox(new AABB(x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]));
+    }
+
+    /** Update collision on both logical sides; Minecraft uses axis-aligned multipart bounds. */
+    private void updateCollisionParts(boolean carryRiders) {
+        double[] center = {getX(), getY() + 0.5, getZ()};
+        double[] rotation = CollisionGeometry.quaternion(qx(), qy(), qz(), qw());
+        double[] base = isAssembled() ? carriedCollisionBoxes() : new double[]{-.5,-.5,-.5,.5,.5,.5};
+        double[] attached = isAssembled() ? assemblerCollisionBoxes() : new double[0];
+        int count = (base.length + attached.length) / 6;
+        if (count > collisionParts.length) {
+            // Never silently turn a large or unknown shape into an invisible solid block.
+            LOGGER.warn("Too many assembly collision boxes ({}); player collision disabled", count);
+            count = 0;
+        }
+        AABB[] next = new AABB[count];
+        for (int i = 0; i < count; i++) {
+            double[] source = i * 6 < base.length ? base : attached;
+            int offset = i * 6 < base.length ? i * 6 : i * 6 - base.length;
+            double[] b = CollisionGeometry.rotatedBox(source, offset, rotation, center[0], center[1], center[2]);
+            next[i] = new AABB(b[0], b[1], b[2], b[3], b[4], b[5]);
+        }
+        // Find riders against the old pose before changing the parts. Move using vanilla collision
+        // resolution while excluding this body, so walls and ceilings still limit the displacement.
+        if (carryRiders && previousCollisionCenter != null && previousCollisionBoxes.length > 0) {
+            AABB area = previousCollisionBoxes[0];
+            for (AABB b : previousCollisionBoxes) area = area.minmax(b);
+            for (Entity rider : level().getEntities(this, area.inflate(0.1, 0.25, 0.1), e -> e instanceof net.minecraft.world.entity.LivingEntity && !e.isSpectator() && !e.isPassenger())) {
+                if (level().isClientSide && !(rider instanceof Player)) continue;
+                AABB feet = rider.getBoundingBox();
+                boolean supported = false;
+                for (AABB b : previousCollisionBoxes) {
+                    if (feet.maxX > b.minX + 1e-6 && feet.minX < b.maxX - 1e-6 && feet.maxZ > b.minZ + 1e-6 && feet.minZ < b.maxZ - 1e-6
+                        && Math.abs(feet.minY - b.maxY) < 0.08 && rider.getDeltaMovement().y <= 0.05) { supported = true; break; }
+                }
+                if (!supported) continue;
+                double[] delta = CollisionGeometry.carryPoint(rider.getX(), rider.getY(), rider.getZ(), previousCollisionCenter, previousCollisionRotation, center, rotation);
+                // Avoid teleporting riders after reload, packet jumps, or fast rotations.
+                if (delta[0]*delta[0] + delta[1]*delta[1] + delta[2]*delta[2] > 1.0) continue;
+                suppressCollisionParts = true;
+                try { rider.move(MoverType.SELF, new Vec3(delta[0], delta[1], delta[2])); }
+                finally { suppressCollisionParts = false; }
+            }
+        }
+        for (int i = 0; i < collisionParts.length; i++) {
+            if (i < count) collisionParts[i].setShape(next[i]); else collisionParts[i].disableShape();
+        }
+        previousCollisionCenter = center;
+        previousCollisionRotation = rotation;
+        previousCollisionBoxes = next;
     }
 
     @Override
@@ -565,15 +635,15 @@ public class PhysicsBoxEntity extends Entity {
         BlockPos extra = hasExtraPart() ? target.relative(extraPartDirection()) : null;
         if (extra != null && (extra.equals(assembler) || !server.hasChunkAt(extra) || !server.mayInteract(player, extra)
                 || !isEmptyRecoveryCell(server.getBlockState(extra))
-                || !server.getEntities(this, new AABB(extra), e -> e.isAlive() && !e.isSpectator()).isEmpty())) {
+                || !server.getEntities(this, new AABB(extra), e -> e.isAlive() && !e.isSpectator() && (!(e instanceof AssemblyCollisionPart part) || part.getParent() != this)).isEmpty())) {
             player.displayClientMessage(Component.translatable("message.spacecraft.recovery_blocked"), true);
             return false;
         }
         if (!server.hasChunkAt(target) || !server.hasChunkAt(assembler)
                 || !server.mayInteract(player, target) || !server.mayInteract(player, assembler)
                 || !isEmptyRecoveryCell(server.getBlockState(target)) || !isEmptyRecoveryCell(server.getBlockState(assembler))
-                || !server.getEntities(this, new AABB(target), e -> e.isAlive() && !e.isSpectator()).isEmpty()
-                || !server.getEntities(this, new AABB(assembler), e -> e.isAlive() && !e.isSpectator()).isEmpty()) {
+                || !server.getEntities(this, new AABB(target), e -> e.isAlive() && !e.isSpectator() && (!(e instanceof AssemblyCollisionPart part) || part.getParent() != this)).isEmpty()
+                || !server.getEntities(this, new AABB(assembler), e -> e.isAlive() && !e.isSpectator() && (!(e instanceof AssemblyCollisionPart part) || part.getParent() != this)).isEmpty()) {
             player.displayClientMessage(Component.translatable("message.spacecraft.recovery_blocked"), true);
             return false;
         }

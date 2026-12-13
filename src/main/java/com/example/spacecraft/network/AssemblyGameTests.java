@@ -22,6 +22,44 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder("spacecraft")
 @PrefixGameTestTemplate(false)
 public class AssemblyGameTests {
+    private static void refreshCollision(PhysicsBoxEntity box, boolean carry) {
+        try {
+            var method = PhysicsBoxEntity.class.getDeclaredMethod("updateCollisionParts", boolean.class);
+            method.setAccessible(true);
+            method.invoke(box, carry);
+        } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void assemblyPlayerCollision(GameTestHelper h) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(2, 3, 2));
+        var box = Spacecraft.PHYSICS_BOX.get().create(level);
+        if (box == null) throw new AssertionError("Box creation failed");
+        box.moveTo(pos.getX()+0.5, pos.getY(), pos.getZ()+0.5, 0, 0);
+        box.configureAssembly(net.minecraft.core.Direction.EAST, pos, pos.east(), Blocks.STONE_SLAB.defaultBlockState());
+        level.addFreshEntity(box);
+        refreshCollision(box, false);
+        var stand = net.minecraft.world.entity.EntityType.ARMOR_STAND.create(level);
+        if (stand == null) throw new AssertionError("Rider creation failed");
+        stand.setNoGravity(true);
+        stand.moveTo(pos.getX()+0.5, pos.getY()+2.0, pos.getZ()+0.5, 0, 0);
+        level.addFreshEntity(stand);
+        stand.move(net.minecraft.world.entity.MoverType.SELF, new net.minecraft.world.phys.Vec3(0, -2, 0));
+        if (Math.abs(stand.getY() - (pos.getY()+0.5)) > 1e-5) throw new AssertionError("Rider did not land on slab: " + stand.getY());
+        double x = stand.getX();
+        box.setPos(box.getX() + 0.25, box.getY(), box.getZ());
+        refreshCollision(box, true);
+        if (Math.abs(stand.getX() - x - 0.25) > 1e-5) throw new AssertionError("Rider was not carried");
+        stand.discard();
+        var player = FakePlayerFactory.getMinecraft(level);
+        player.moveTo(pos.getX()+4, pos.getY(), pos.getZ()+4, 0, 0);
+        if (!box.tryRecover(player) || !level.getBlockState(pos).is(Blocks.STONE_SLAB))
+            throw new AssertionError("Recovery blocked by own collision parts");
+        System.out.println("SPACECRAFT_RIDER_COLLISION_PASSED");
+        h.succeed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 100)
     public static void chestRoundTrip(GameTestHelper h) { chestRoundTrip(h, false); }
 

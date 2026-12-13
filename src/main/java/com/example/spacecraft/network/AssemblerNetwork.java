@@ -25,6 +25,7 @@ import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.GravelBlock;
 import net.minecraft.world.level.block.SandBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.phys.AABB;
@@ -213,7 +214,7 @@ public final class AssemblerNetwork {
         boolean knownType = type == Block.class || type == RotatedPillarBlock.class || type == StairBlock.class
             || type == SlabBlock.class || type == GlassBlock.class || type == StainedGlassBlock.class
             || type == DropExperienceBlock.class || type == TorchBlock.class || type == WallTorchBlock.class
-            || type == LanternBlock.class || type == SandBlock.class || type == GravelBlock.class || type == FallingBlock.class;
+            || type == LanternBlock.class || type == TrapDoorBlock.class || type == SandBlock.class || type == GravelBlock.class || type == FallingBlock.class;
         if (!BuiltInRegistries.BLOCK.getKey(block).getNamespace().equals("minecraft") || state.isAir()
             || !state.getFluidState().isEmpty() || state.getDestroySpeed(level, pos) < 0
             || !state.canSurvive(level, pos) || (state.getCollisionShape(level, pos).isEmpty()

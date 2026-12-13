@@ -11,6 +11,7 @@ import net.minecraft.world.inventory.DispenserMenu;
 import net.minecraft.world.inventory.HopperMenu;
 import com.example.spacecraft.block.DoorSnapshot;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import com.example.spacecraft.block.MovingLightBlock;
 import com.example.spacecraft.block.MovingLightBlockEntity;
 import net.minecraft.world.level.block.AbstractFurnaceBlock;
@@ -366,6 +367,10 @@ public class PhysicsBoxEntity extends Entity {
             if (!level().isClientSide && player instanceof ServerPlayer serverPlayer) openCarriedStorage(serverPlayer);
             return InteractionResult.sidedSuccess(level().isClientSide);
         }
+        if (carriedBlock().getBlock().getClass() == TrapDoorBlock.class && isAimingAtPart(player, false)) {
+            if (!level().isClientSide && player instanceof ServerPlayer serverPlayer) toggleCarriedTrapdoor(serverPlayer);
+            return InteractionResult.sidedSuccess(level().isClientSide);
+        }
         if (DoorSnapshot.isDoor(carriedBlock()) && isAimingAtPart(player, false)) {
             if (!level().isClientSide && player instanceof ServerPlayer serverPlayer) toggleCarriedDoor(serverPlayer);
             return InteractionResult.sidedSuccess(level().isClientSide);
@@ -396,6 +401,29 @@ public class PhysicsBoxEntity extends Entity {
         } catch (Exception | LinkageError error) {
             entityData.set(CARRIED_BLOCK, old);
             LOGGER.error("Could not update moving door collision", error);
+            stopPhysics();
+            return false;
+        }
+    }
+
+    public boolean toggleCarriedTrapdoor(ServerPlayer player) {
+        if (!(level() instanceof ServerLevel server) || !isAssembled() || isRemoved() || physicsFaulted
+            || carriedBlock().getBlock().getClass() != TrapDoorBlock.class || carriedBlock().is(Blocks.IRON_TRAPDOOR)
+            || player.level() != server || !player.isAlive() || player.isSpectator()
+            || player.distanceToSqr(this) > 64 || !server.mayInteract(player, blockPosition())) return false;
+        BlockState old = carriedBlock();
+        try {
+            initializePhysics();
+            BlockState next = old.cycle(TrapDoorBlock.OPEN);
+            entityData.set(CARRIED_BLOCK, next);
+            RapierNative.updateBodyShapes(physicsHandle, carriedCollisionBoxes());
+            server.playSound(null, blockPosition(), next.getValue(TrapDoorBlock.OPEN)
+                ? net.minecraft.sounds.SoundEvents.WOODEN_TRAPDOOR_OPEN : net.minecraft.sounds.SoundEvents.WOODEN_TRAPDOOR_CLOSE,
+                net.minecraft.sounds.SoundSource.BLOCKS, 1.0F, 1.0F);
+            return true;
+        } catch (Exception | LinkageError error) {
+            entityData.set(CARRIED_BLOCK, old);
+            LOGGER.error("Could not update moving trapdoor collision", error);
             stopPhysics();
             return false;
         }

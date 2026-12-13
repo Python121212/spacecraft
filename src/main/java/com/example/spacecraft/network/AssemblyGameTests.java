@@ -29,6 +29,36 @@ public class AssemblyGameTests {
     public static void trappedChestRoundTrip(GameTestHelper h) { chestRoundTrip(h, true); }
 
     @GameTest(template = "empty", timeoutTicks = 100)
+    public static void movingTrapdoor(GameTestHelper h) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(2, 2, 2));
+        level.setBlock(pos.below(), Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(pos, Blocks.OAK_TRAPDOOR.defaultBlockState(), 3);
+        level.setBlock(pos.above(), Spacecraft.PHYSICS_ASSEMBLER.get().defaultBlockState(), 3);
+        var player = FakePlayerFactory.getMinecraft(level);
+        player.moveTo(pos.getX() + 4, pos.getY(), pos.getZ() + 4, 0, 0);
+        AssemblerNetwork.assemble(player, pos.above(), level.getBlockState(pos.above()));
+        var entities = level.getEntitiesOfClass(PhysicsBoxEntity.class, new AABB(pos).inflate(2));
+        if (entities.size() != 1 || !level.getBlockState(pos).isAir()) throw new AssertionError("Trapdoor not assembled");
+        var box = entities.get(0);
+        if (!box.toggleCarriedTrapdoor(player) || !box.carriedBlock().getValue(net.minecraft.world.level.block.TrapDoorBlock.OPEN))
+            throw new AssertionError("Trapdoor did not open");
+        if (!box.toggleCarriedTrapdoor(player) || box.carriedBlock().getValue(net.minecraft.world.level.block.TrapDoorBlock.OPEN))
+            throw new AssertionError("Trapdoor did not close");
+        if (!box.toggleCarriedTrapdoor(player)) throw new AssertionError("Trapdoor did not reopen");
+        var saved = box.saveWithoutId(new CompoundTag());
+        box.discard();
+        var loaded = Spacecraft.PHYSICS_BOX.get().create(level);
+        if (loaded == null) throw new AssertionError("Could not reload trapdoor");
+        loaded.load(saved);
+        if (!loaded.tryRecover(player) || !level.getBlockState(pos).is(Blocks.OAK_TRAPDOOR)
+            || !level.getBlockState(pos).getValue(net.minecraft.world.level.block.TrapDoorBlock.OPEN))
+            throw new AssertionError("Open trapdoor not recovered");
+        System.out.println("SPACECRAFT_MOVING_TRAPDOOR_PASSED");
+        h.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
     public static void movingCraftingTable(GameTestHelper h) {
         var level = h.getLevel();
         var pos = h.absolutePos(new BlockPos(2, 2, 2));

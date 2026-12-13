@@ -161,6 +161,7 @@ jobs:
           }
           grep -q 'SPACECRAFT_MOVING_CHEST_MENU_PASSED' gametest.log
           grep -q 'SPACECRAFT_MOVING_CRAFTING_PASSED' gametest.log
+          grep -q 'SPACECRAFT_MOVING_TRAPDOOR_PASSED' gametest.log
           test "$(grep -c 'SPACECRAFT_MOVING_STORAGE_PASSED' gametest.log)" -ge 4
           test "$(grep -c 'SPACECRAFT_FALLING_BLOCK_PASSED' gametest.log)" -ge 3
           test "$(grep -c 'SPACECRAFT_MOVING_LIGHT_PASSED' gametest.log)" -ge 3

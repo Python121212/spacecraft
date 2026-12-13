@@ -126,6 +126,8 @@ jobs:
           python3 tests/test_assembler_orientation.py
           javac -d gesture-test src/main/java/com/example/spacecraft/entity/AssemblyBounds.java tests/AssemblyBoundsTest.java
           java -cp gesture-test AssemblyBoundsTest
+          javac -d gesture-test src/main/java/com/example/spacecraft/entity/AssemblyHitTest.java tests/AssemblyHitTestTest.java
+          java -cp gesture-test AssemblyHitTestTest
       - uses: gradle/actions/setup-gradle@v4
       - name: Build reobfuscated mod
         shell: bash
@@ -148,13 +150,14 @@ jobs:
           python3 - <<'PY'
           import json
           from zipfile import ZipFile
-          with ZipFile('build/libs/spacecraft-1.0.9.jar') as jar:
+          with ZipFile('build/libs/spacecraft-1.0.10.jar') as jar:
               names = set(jar.namelist())
               assert 'META-INF/mods.toml' in names
               assert json.loads(jar.read('pack.mcmeta'))['pack']['pack_format'] == 15
               assert 'com/example/spacecraft/Spacecraft.class' in names
               assert 'com/example/spacecraft/physics/RapierNative.class' in names
               assert 'com/example/spacecraft/entity/PhysicsBoxEntity.class' in names
+              assert 'com/example/spacecraft/entity/AssemblyHitTest.class' in names
               assert 'com/example/spacecraft/client/PhysicsBoxRenderer.class' in names
               assert 'com/example/spacecraft/block/PhysicsAssemblerBlock.class' in names
               assert 'com/example/spacecraft/client/AssemblerScreen.class' in names
@@ -180,7 +183,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: spacecraft-forge-1.20.1
-          path: build/libs/spacecraft-1.0.9.jar
+          path: build/libs/spacecraft-1.0.10.jar
           if-no-files-found: error
 
   release:
@@ -203,9 +206,9 @@ jobs:
           set -euo pipefail
           tag="build-${COMMIT:0:12}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/spacecraft-1.0.9.jar --clobber
+            gh release upload "$tag" dist/spacecraft-1.0.10.jar --clobber
           else
-            gh release create "$tag" dist/spacecraft-1.0.9.jar \
+            gh release create "$tag" dist/spacecraft-1.0.10.jar \
               --target "$COMMIT" --title "Forge 1.20.1 prototype ($tag)" \
-              --notes "物理化中のアセンブラーをレバー操作で解除する試作。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
+              --notes "石への右クリックで画面が開かないよう修正。Minecraft 1.20.1 / Forge 47.2.0 以降用。コミット: $COMMIT"
           fi

@@ -107,7 +107,7 @@ public class PhysicsBoxEntity extends Entity {
         Direction direction = assemblerFacing();
         BlockState state = Spacecraft.PHYSICS_ASSEMBLER.get().defaultBlockState()
             .setValue(PhysicsAssemblerBlock.FACING, direction).setValue(PhysicsAssemblerBlock.LEVER_UP, true);
-        BlockPos pos = BlockPos.containing(anchorX, anchorY, anchorZ).relative(direction);
+        BlockPos pos = BlockPos.containing(getX(), getY() + 0.5, getZ()).relative(direction);
         List<AABB> shapes = state.getCollisionShape(level(), pos).toAabbs();
         double[] result = new double[shapes.size() * 6];
         int i = 0;
@@ -227,6 +227,16 @@ public class PhysicsBoxEntity extends Entity {
         }
     }
 
+    private boolean isAimingAtAssembler(Player player) {
+        Vec3 eye = player.getEyePosition();
+        Vec3 center = new Vec3(getX(), getY() + 0.5, getZ());
+        Vec3 start = eye.subtract(center);
+        Vec3 end = start.add(player.getLookAngle().scale(6.0));
+        return AssemblyHitTest.hitsAssembler(
+            new double[] {start.x, start.y, start.z}, new double[] {end.x, end.y, end.z},
+            assemblerCollisionBoxes(), qx(), qy(), qz(), qw());
+    }
+
     @Override
     public InteractionResult interact(Player player, InteractionHand hand) {
         if (!isAssembled() || hand != InteractionHand.MAIN_HAND || player.isSpectator()) return InteractionResult.PASS;
@@ -234,6 +244,7 @@ public class PhysicsBoxEntity extends Entity {
             if (!level().isClientSide) tryRecover(player);
             return InteractionResult.sidedSuccess(level().isClientSide);
         }
+        if (!isAimingAtAssembler(player)) return InteractionResult.PASS;
         if (level().isClientSide) {
             DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> AssemblerScreen.openEntity(this));
         }
